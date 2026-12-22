@@ -6,3 +6,6 @@
 # Python bytecode from factory CLI/tests
 __pycache__/
 *.pyc
+
+# Machine-specific workspace overrides (for example local/board.recipe.json)
+local/

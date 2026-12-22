@@ -15,18 +15,26 @@ One-time setup for an AI Factory repository. The board recipe lives in `factory/
 
 `To Do -> Architect -> Spec Review -> Plan Approval -> Executing -> Verify -> Ready to Merge -> Archive -> Done`
 
-Only Architect, Spec Review, Executing and Verify have `autoSpawn: true`. Plan Approval, Ready to Merge and Archive are human gates (`autoSpawn: false`). Task columns use `headroom-opencode-go/deepseek-v4.1-flash` for Executing and `headroom-opencode-go/glm-5.3` for Verify; direct `opencode-go/*` overrides were recorded in `applied_model` in the first test drive but did not reach the OpenCode session.
+Only Architect, Spec Review, Executing and Verify have `autoSpawn: true`. Plan Approval, Ready to Merge and Archive are human gates (`autoSpawn: false`). The shipped recipe has no `modelOverride`; auto-spawn columns use the host's configured OpenCode default. To pin role-specific models, set `modelOverride` and optional `effortOverride` on the `kangentic.json` columns, or create an ignored `local/board.recipe.json` in the template workspace so `factory init` seeds it (see Local model preferences below). Verify the model in the actual OpenCode session, not only in `applied_model`.
 
 ## Global settings that cannot be committed
 
-Configure these in Kangentic **Settings -> Workflows** (they are machine-wide, not in `kangentic.json`):
+Configure these in Kangentic **Settings → Workflows** (they are machine-wide, not in `kangentic.json`):
 
-| Setting | Reference value |
+| Setting | Value |
 | --- | --- |
-| Workflow agent | `opencode` + `headroom-opencode-go/deepseek-v4.1-flash` (effort `medium`) |
-| Automation agent | `opencode` + `headroom-opencode-go/glm-5.3` (effort `high`) |
+| Workflow agent | `opencode` + a model available on your host (for example from `opencode models`) |
+| Automation agent | `opencode` + a model available on your host (a stronger review model works well) |
 
 The first `factory doctor` run reports these from Kangentic's global app config.
+
+### Local model preferences
+
+The board recipe is model-neutral. To keep machine-specific model choices out of the template:
+
+1. Copy `factory/board.recipe.json` to `local/board.recipe.json` in the template workspace (gitignored) and add `modelOverride` / `effortOverride` to the columns you want to pin. The workspace `bin/factory` wrapper applies `local/board.recipe.json` when it seeds a new `kangentic.json`.
+2. Alternatively pass `factory init /path/to/app --board-recipe /path/to/recipe.json` or export `FACTORY_BOARD_RECIPE=/path/to/recipe.json`.
+3. For an existing project, edit its project-owned `kangentic.json`; `factory sync` never overwrites it.
 
 ## Open the project once
 
@@ -60,7 +68,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 ## Kangentic v0.74.0 notes and workarounds
 
 - **Fresh-reviewer spawn gap:** a fresh Spec Review spawn can still need a manual MCP prompt, and fresh Verify sessions can sit with zero tool calls. `factory watch` auto-nudges zero-tool-call Executing/Verify sessions after `--nudge-after` seconds (default 45). Planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session/model, not just `applied_model`.
-- **Model overrides:** use `headroom-opencode-go/...` IDs in `kangentic.json`; direct `opencode-go/...` overrides did not take effect in the OpenCode session.
+- **Model overrides:** the shipped recipe sets no `modelOverride`; columns inherit the host's OpenCode default. Add `modelOverride` / `effortOverride` in `kangentic.json` or use `local/board.recipe.json` for machine-specific choices. Verify the actual OpenCode session/model, since some provider/model IDs can be recorded in `applied_model` without reaching the session.
 - **Task card locking and pause/resume:** Kangentic MCP refuses to move workflow cards to Done, including while paused; only the owner can drag them Done in the app. Do **not** pause/resume a workflow as a workaround: in v0.74.0 Resume spawns new sessions for suspended agents even in columns with `autoSpawn: false` (Ready to Merge), which then fall back to the app's default model. `factory watch --auto-merge` merges worktrees, prints which cards need the owner drag and never pauses/resumes. `factory merge-task <task-id>` does the same for one card.
 - **Archive:** the Workflow agent does not create a terminal Integration & Archive task; `factory finish` is that integration step on the integration branch. The Archive column stays available for a future project-placed integration agent.
 - **Global settings:** Workflow/Automation agents and model IDs live in the app config, not the repository; `factory doctor` checks them and reports warnings when values are missing or use direct model IDs.

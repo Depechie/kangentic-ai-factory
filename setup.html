@@ -300,7 +300,7 @@
         <a href="index.html">Diagrams</a>
         <a class="active" href="setup.html">Setup guide</a>
         <a href="README.md">README</a>
-        <span class="status">Template 0.2.1 · Kangentic 0.74.0</span>
+        <span class="status">Template 0.2.2 · Kangentic 0.74.0</span>
       </nav>
     </div>
 
@@ -332,7 +332,7 @@
         <li><strong>Kangentic desktop app</strong> — tested against v0.74.0.</li>
         <li><strong>OpenSpec CLI</strong> — <code>openspec</code> on <code>PATH</code>; 2.4.1 tested.</li>
         <li><strong>Git, OpenCode and your project toolchain</strong> — tests, analyzer and build commands for the app being changed.</li>
-        <li><strong>Model access</strong> — the board recipe references <code>headroom-opencode-go/deepseek-v4.1-flash</code> and <code>headroom-opencode-go/glm-5.3</code>; change them in <code>factory/board.recipe.json</code> if your host uses other models.</li>
+        <li><strong>Model access</strong> — the board recipe is model-neutral: auto-spawn columns use the host's configured OpenCode default. To pin role-specific models, set <code>modelOverride</code> in <code>kangentic.json</code> or use a gitignored <code>local/board.recipe.json</code> in the template workspace.</li>
       </ul>
       <div class="callout"><strong>No container required.</strong> OpenSpec and the factory scripts run from the host for now. A container wrapper is deferred.</div>
     </div>
@@ -415,13 +415,14 @@
           <p>These settings are machine-wide and live in Kangentic's app config, not in the repository. Open <strong>Settings → Workflows</strong>:</p>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Setting</th><th>Reference value</th></tr></thead>
+              <thead><tr><th>Setting</th><th>Value</th></tr></thead>
               <tbody>
-                <tr><td>Workflow agent</td><td><code>opencode</code> + <code>headroom-opencode-go/deepseek-v4.1-flash</code> · effort <code>medium</code></td></tr>
-                <tr><td>Automation agent</td><td><code>opencode</code> + <code>headroom-opencode-go/glm-5.3</code> · effort <code>high</code></td></tr>
+                <tr><td>Workflow agent</td><td><code>opencode</code> + a model available on your host</td></tr>
+                <tr><td>Automation agent</td><td><code>opencode</code> + a model available on your host (a stronger review model works well)</td></tr>
               </tbody>
             </table>
           </div>
+          <div class="callout"><strong>Lock in local model choices:</strong> the shipped board recipe intentionally has no <code>modelOverride</code>. Add per-column <code>modelOverride</code> / <code>effortOverride</code> in the project's <code>kangentic.json</code>, or copy the recipe to a gitignored <code>local/board.recipe.json</code> in the template workspace so <code>factory init</code> seeds new projects with your choices. <code>factory sync</code> never overwrites <code>kangentic.json</code>.</div>
         </div>
       </div>
       <div class="step">
@@ -491,7 +492,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
       <h3>Kangentic notes carried by the template</h3>
       <ul>
         <li><strong>Fresh-reviewer spawn gap:</strong> fresh Verify sessions can sit at zero tool calls. <code>factory watch</code> nudges Executing/Verify sessions after <code>--nudge-after</code> seconds (default 45); planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session and model, not just <code>applied_model</code>.</li>
-        <li><strong>Model overrides:</strong> use <code>headroom-opencode-go/...</code> IDs in the recipe. Direct <code>opencode-go/...</code> overrides were recorded but did not reach the running OpenCode session.</li>
+        <li><strong>Model overrides:</strong> the shipped recipe sets no <code>modelOverride</code>; columns inherit the host's OpenCode default. Add role-specific overrides in <code>kangentic.json</code> or a local recipe, and verify the actual OpenCode session/model: some provider/model IDs can be recorded without reaching the session.</li>
         <li><strong>Task card locking:</strong> Kangentic MCP refuses Done moves for workflow cards, even while paused. Only the owner drags them Done. Do not pause/resume: v0.74.0 Resume can spawn sessions in columns with <code>autoSpawn: false</code> on the app default model.</li>
         <li><strong>Archive:</strong> the Workflow agent does not create a terminal integration task; <code>factory finish</code> performs that step on the integration branch. The Archive column remains available for a future project-placed agent.</li>
         <li><strong>Global settings:</strong> Workflow and Automation agents live in Kangentic's app config. <code>factory doctor</code> reports warnings when values are missing or use direct model IDs.</li>

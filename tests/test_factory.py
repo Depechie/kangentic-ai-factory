@@ -502,6 +502,7 @@ class InitSyncTests(unittest.TestCase):
             env = os.environ.copy()
             env["FACTORY_TEMPLATE_ROOT"] = str(TEMPLATE)
             env["FACTORY_OWNERSHIP_MANIFEST"] = str(AI_FACTORY / "ownership.json")
+            env["FACTORY_BOARD_RECIPE"] = str(TEMPLATE / "factory" / "board.recipe.json")
             result = subprocess.run(
                 [str(AI_FACTORY / "bin" / "factory"), "init", str(target)],
                 text=True,
@@ -580,6 +581,61 @@ class InitSyncTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertTrue((target / "openspec" / "config.yaml.factory-new").exists())
             self.assertIn("Local heading:", app_config.read_text())
+
+    def test_init_uses_explicit_or_local_board_recipe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "app"
+            target.mkdir()
+            recipe = root / "local-recipe.json"
+            data = json.loads(
+                (TEMPLATE / "factory" / "board.recipe.json").read_text(encoding="utf-8")
+            )
+            for column in data["columns"]:
+                if column["name"] in {"Architect", "Executing"}:
+                    column["modelOverride"] = "local/model-author"
+                elif column["name"] in {"Spec Review", "Verify"}:
+                    column["modelOverride"] = "local/model-reviewer"
+            recipe.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+            env = os.environ.copy()
+            env["FACTORY_TEMPLATE_ROOT"] = str(TEMPLATE)
+            env["FACTORY_OWNERSHIP_MANIFEST"] = str(AI_FACTORY / "ownership.json")
+            env.pop("FACTORY_BOARD_RECIPE", None)
+            result = subprocess.run(
+                [
+                    str(AI_FACTORY / "bin" / "factory"),
+                    "init",
+                    str(target),
+                    "--board-recipe",
+                    str(recipe),
+                ],
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            seeded = json.loads((target / "kangentic.json").read_text(encoding="utf-8"))
+            models = {
+                column["name"]: column.get("modelOverride")
+                for column in seeded["columns"]
+                if column["name"] in {"Architect", "Spec Review", "Executing", "Verify"}
+            }
+            self.assertEqual(
+                models,
+                {
+                    "Architect": "local/model-author",
+                    "Spec Review": "local/model-reviewer",
+                    "Executing": "local/model-author",
+                    "Verify": "local/model-reviewer",
+                },
+            )
+            public_recipe = json.loads(
+                (target / "factory" / "board.recipe.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(
+                all(not column.get("modelOverride") for column in public_recipe["columns"])
+            )
 
 
 if __name__ == "__main__":

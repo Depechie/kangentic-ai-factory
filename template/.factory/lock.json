@@ -4,7 +4,7 @@
     "commit": "70bd9429fe1242eb5ec1c6baaa92109d755f5ad7"
   },
   "factory": {
-    "version": "0.2.1"
+    "version": "0.2.2"
   },
   "kangentic": {
     "testedVersion": "0.74.0"

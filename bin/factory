@@ -5,4 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export FACTORY_TEMPLATE_ROOT="${FACTORY_TEMPLATE_ROOT:-$ROOT/template}"
 export FACTORY_OWNERSHIP_MANIFEST="${FACTORY_OWNERSHIP_MANIFEST:-$ROOT/ownership.json}"
+if [[ -z "${FACTORY_BOARD_RECIPE:-}" && -f "$ROOT/local/board.recipe.json" ]]; then
+  export FACTORY_BOARD_RECIPE="$ROOT/local/board.recipe.json"
+fi
 exec python3 "$ROOT/template/factory/bin/factory" "$@"

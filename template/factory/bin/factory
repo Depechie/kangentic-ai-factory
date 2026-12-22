@@ -923,17 +923,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                     "WARN",
                     f"autoSpawn columns are {sorted(auto_columns)}; expected {sorted(expected_auto)}",
                 )
+            model_overrides = []
             for column in columns:
                 if not isinstance(column, dict):
                     continue
                 model = column.get("modelOverride")
-                if isinstance(model, str) and model.startswith("opencode-go/"):
-                    _doctor_line(
-                        results,
-                        "WARN",
-                        f"column {column.get('name')} uses direct model '{model}'; "
-                        "use a headroom-opencode-go/* id after verifying it in an OpenCode session",
-                    )
+                if isinstance(model, str) and model.strip():
+                    model_overrides.append(f"{column.get('name')}: {model.strip()}")
+            if model_overrides:
+                _doctor_line(
+                    results,
+                    "PASS",
+                    "column model overrides: " + ", ".join(model_overrides),
+                )
         except json.JSONDecodeError as exc:
             _doctor_line(results, "FAIL", f"invalid board recipe JSON: {exc}")
 
@@ -996,14 +998,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 )
             else:
                 _doctor_line(results, "WARN", "global Automation agent is not configured in Kangentic Settings")
-            for label, settings in (("workflows", workflows), ("automation", automation)):
-                model = str(settings.get("model") or "")
-                if model.startswith("opencode-go/"):
-                    _doctor_line(
-                        results,
-                        "WARN",
-                        f"global {label} model uses direct id '{model}'; prefer verified headroom-opencode-go/* ids",
-                    )
         except json.JSONDecodeError as exc:
             _doctor_line(results, "WARN", f"cannot read Kangentic global config: {exc}")
     else:
@@ -1197,11 +1191,17 @@ def cmd_init(args: argparse.Namespace) -> int:
             if args.force or not (target / ".factory" / "baseline" / rel).exists() or rel in created:
                 _write_baseline(target, rel, source.read_bytes())
     _ensure_factory_gitignore(target)
-    recipe = target / "factory" / "board.recipe.json"
     kangentic = target / "kangentic.json"
+    override = getattr(args, "board_recipe", None) or os.environ.get("FACTORY_BOARD_RECIPE")
+    if override:
+        recipe = Path(override).expanduser().resolve()
+        if not recipe.exists():
+            raise FactoryError(f"board recipe not found: {recipe}")
+    else:
+        recipe = target / "factory" / "board.recipe.json"
     if not kangentic.exists() and recipe.exists():
         _copy_preserving_mode(recipe, kangentic)
-        print("Created kangentic.json from factory/board.recipe.json (project-owned after init).")
+        print(f"Created kangentic.json from {recipe} (project-owned after init).")
     print(f"Template: {template_root}")
     print(f"Target:   {target}")
     print(f"Created {len(created)} file(s), overwritten {len(overwritten)}, kept {len(kept)} existing.")
@@ -1459,6 +1459,10 @@ def build_parser() -> argparse.ArgumentParser:
     init_parser.add_argument("target", help="Target repository directory")
     init_parser.add_argument("--template", help="Template root (default env FACTORY_TEMPLATE_ROOT)")
     init_parser.add_argument("--manifest", help="Ownership manifest path")
+    init_parser.add_argument(
+        "--board-recipe",
+        help="Board recipe JSON used to seed kangentic.json (default env FACTORY_BOARD_RECIPE or factory/board.recipe.json)",
+    )
     init_parser.add_argument("--force", action="store_true", help="Overwrite existing factory-owned files")
     init_parser.set_defaults(func=cmd_init)
 

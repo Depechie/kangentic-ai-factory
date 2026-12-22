@@ -2,14 +2,14 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.1`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`). Design overviews live in `index.html` and `diagrams/`. Hosted setup guide: https://depechie.github.io/kangentic-ai-factory/setup.html
+Status: template overlay and automation CLI prepared (factory `0.2.2`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`). Design overviews live in `index.html` and `diagrams/`. Hosted setup guide: https://depechie.github.io/kangentic-ai-factory/setup.html
 
 ## What is in the template
 
 `template/` is the overlay copied into an app repository:
 
 - `factory/AGENTS.md` — role/write-scope/status contract plus factory CLI guide.
-- `factory/board.recipe.json` — nine-column Kangentic board recipe with Headroom model overrides and human gates.
+- `factory/board.recipe.json` — nine-column Kangentic board recipe with human gates; model-neutral so columns inherit the host's OpenCode defaults.
 - `factory/workflow-brief.md` — manual Workflows-page fallback; normally replaced by `factory start`.
 - `factory/setup.md` — Kangentic global settings, first-open notes, v0.74.0 workarounds and the automated change flow.
 - `factory/bin/factory` — project CLI:
@@ -39,6 +39,16 @@ Ownership classes are in `ownership.json`:
 - **upstream-owned** — upstream skills, schema and specialist agents; unchanged files replace, locally edited files 3-way merge.
 - **shared-patched** — `AGENTS.md`, `openspec/config.yaml`, `opencode.json`; 3-way merge, conflicts write `*.factory-new` and return nonzero.
 - **project-owned** — `adr/`, `openspec/changes/`, `openspec/specs/`, `.factory/**`, `kangentic.json`; never overwritten.
+
+## Local model preferences
+
+The shipped board recipe sets no `modelOverride`: auto-spawn columns use the host's configured OpenCode default. To pin role-specific models on one machine without putting them in the public template:
+
+1. Copy `template/factory/board.recipe.json` to `local/board.recipe.json` (ignored by git) and add `modelOverride` / `effortOverride` on the columns you want to pin.
+2. `./bin/factory init /path/to/app` automatically seeds `kangentic.json` from `local/board.recipe.json` when present. You can also pass `--board-recipe /path/to/recipe.json` explicitly.
+3. For an existing project, edit its project-owned `kangentic.json` directly; `factory sync` never overwrites it.
+
+Global Workflow and Automation agents are configured per machine in Kangentic **Settings → Workflows**.
 
 ## Recommended change flow
 
