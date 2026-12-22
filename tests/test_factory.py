@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Tests for the AI Factory template CLI and task lint."""
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+AI_FACTORY = Path(__file__).resolve().parents[1]
+TEMPLATE = AI_FACTORY / "template"
+FACTORY_CLI_PATH = TEMPLATE / "factory" / "bin" / "factory"
+LINT_PATH = TEMPLATE / "factory" / "scripts" / "lint_tasks.py"
+
+
+def load_module(name: str, path: Path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def load_factory():
+    scripts = str(TEMPLATE / "factory" / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    return load_module("factory_cli", FACTORY_CLI_PATH)
+
+
+lint_tasks = load_module("lint_tasks_test", LINT_PATH)
+factory_cli = load_factory()
+
+VALID_TASKS = """\
+## 1. Work
+
+- [ ] 1.1 First task
+  - description: Do the first thing.
+  - files: `lib/a.dart`, `test/a_test.dart`
+  - verify: `flutter test test/a_test.dart`
+  - depends-on: none
+
+- [ ] 1.2 Second task
+  - description: Do the second thing.
+  - files: `lib/b.dart`, `test/b_test.dart`
+  - verify: `flutter test test/b_test.dart`
+  - depends-on: none
+
+## 2. Validate
+
+- [ ] 2.1 Combined check
+  - description: Validate both.
+  - files: `test/a_test.dart`, `test/b_test.dart`
+  - verify: `flutter test`
+  - depends-on: 1.1, 1.2
+"""
+
+
+class LintTests(unittest.TestCase):
+    def test_valid_parallel_tasks(self):
+        result = lint_tasks.parse_tasks_text(VALID_TASKS)
+        self.assertTrue(result.ok, result.errors)
+        self.assertEqual([t.id for t in result.tasks], ["1.1", "1.2", "2.1"])
+        self.assertEqual(result.tasks[2].depends_on, ["1.1", "1.2"])
+        self.assertEqual(result.tasks[0].files, ["lib/a.dart", "test/a_test.dart"])
+
+    def test_missing_metadata_and_cycle(self):
+        text = """\
+## 1. Work
+
+- [ ] 1.1 First
+  - description: No files or verify here.
+  - depends-on: 1.2
+
+- [ ] 1.2 Second
+  - description: Depends on first.
+  - files: `lib/b.dart`
+  - verify: `true`
+  - depends-on: 1.1
+"""
+        result = lint_tasks.parse_tasks_text(text)
+        self.assertFalse(result.ok)
+        joined = "\n".join(result.errors)
+        self.assertIn("missing 'files'", joined)
+        self.assertIn("missing 'verify'", joined)
+        self.assertIn("dependency cycle", joined)
+
+    def test_independent_shared_file_rejected(self):
+        text = VALID_TASKS.replace("`lib/b.dart`", "`lib/a.dart`")
+        result = lint_tasks.parse_tasks_text(text)
+        self.assertFalse(result.ok)
+        self.assertTrue(any("share file" in error for error in result.errors))
+
+    def test_more_than_three_files_rejected(self):
+        text = VALID_TASKS.replace(
+            "`lib/a.dart`, `test/a_test.dart`",
+            "`a.dart`, `b.dart`, `c.dart`, `d.dart`",
+        )
+        result = lint_tasks.parse_tasks_text(text)
+        self.assertFalse(result.ok)
+        self.assertTrue(any("max is 3" in error for error in result.errors))
+
+
+class WorkflowPlanTests(unittest.TestCase):
+    def test_plan_from_tasks_md(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            change_dir = root / "openspec" / "changes" / "demo-change"
+            change_dir.mkdir(parents=True)
+            (change_dir / "tasks.md").write_text(VALID_TASKS, encoding="utf-8")
+            plan = factory_cli.build_workflow_plan(root, "demo-change")
+            self.assertEqual(plan["title"], "Implement demo-change")
+            self.assertEqual([t["key"] for t in plan["tasks"]], ["t1-1", "t1-2", "t2-1"])
+            self.assertEqual(plan["tasks"][0]["routeStart"], "Executing")
+            self.assertEqual(plan["tasks"][0]["routeLast"], "Ready to Merge")
+            self.assertEqual(
+                plan["links"],
+                [
+                    {"blocker": "t1-1", "blocked": "t2-1"},
+                    {"blocker": "t1-2", "blocked": "t2-1"},
+                ],
+            )
+            self.assertIn("Task id: 1.1", plan["tasks"][0]["description"])
+            self.assertIn("files: `lib/a.dart`", plan["tasks"][0]["description"])
+            self.assertLessEqual(max(len(t["description"]) for t in plan["tasks"]), 27500)
+
+    def test_plan_skips_checked_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            change_dir = root / "openspec" / "changes" / "demo-change"
+            change_dir.mkdir(parents=True)
+            (change_dir / "tasks.md").write_text(
+                VALID_TASKS.replace("- [ ] 1.1", "- [x] 1.1"), encoding="utf-8"
+            )
+            plan = factory_cli.build_workflow_plan(root, "demo-change")
+            self.assertEqual([t["key"] for t in plan["tasks"]], ["t1-2", "t2-1"])
+            self.assertEqual(plan["links"], [{"blocker": "t1-2", "blocked": "t2-1"}])
+
+
+class WorkflowParsingTests(unittest.TestCase):
+    def test_parse_get_workflow(self):
+        text = """\
+Workflow "Implement demo" (id 35547b0b-823b-4213-94c3-0bd5dc2fe87e), running, revision 4.
+Plan approval: set per task (planApproval on each task). No task's route has a plan column.
+2 of 3 done.
+Tasks:
+- #2 [demo] 1.1 First task. In Done. Route: Executing > Verify > Ready to Merge. Plan approval: none.
+- #4 [demo] 2.1 Full validation. In Verify. Route: Executing > Verify > Ready to Merge. Waits for #2, #3.
+"""
+        info = factory_cli.parse_workflow_get(text)
+        self.assertEqual(info.title, "Implement demo")
+        self.assertEqual(info.state, "running")
+        self.assertEqual(info.done, "2 of 3 done")
+        self.assertEqual(len(info.tasks), 2)
+        self.assertEqual(info.tasks[1].id, 4)
+        self.assertEqual(info.tasks[1].column, "Verify")
+        self.assertEqual(info.tasks[1].change_task_id, "2.1")
+        self.assertEqual(info.tasks[1].short_title, "Full validation")
+
+    def test_session_stuck_detection(self):
+        running_zero = """\
+Sessions for "task" (2 sessions):
+
+  #1: suspended | started: 2026-12-20T18:10:25Z | ended: 2026-12-20T18:10:56Z | tool calls: 15 | runtime: 0s
+  #2: running | started: 2026-12-20T18:11:00Z | permissions: acceptEdits | cost: $0.0000 | tokens: 0 | tool calls: 0
+"""
+        status, calls = factory_cli.session_latest_status(running_zero)
+        self.assertEqual((status, calls), ("running", 0))
+        finished = "  #1: suspended | started: x | ended: y | tool calls: 20 | runtime: 0s"
+        self.assertEqual(factory_cli.session_latest_status(finished), ("suspended", 20))
+
+    def test_nudge_prompts_reference_roles(self):
+        task = factory_cli.WorkflowTask(
+            id=2, title="[demo] 1.1 First task", column="Executing"
+        )
+        prompt = factory_cli.nudge_prompt("demo", task)
+        self.assertIn(".agents/agents/developer.md", prompt)
+        self.assertIn("openspec/changes/demo/tasks.md", prompt)
+        self.assertIn("[STATUS]", prompt)
+        verify_task = factory_cli.WorkflowTask(
+            id=2, title="[demo] 1.1 First task", column="Verify"
+        )
+        verify_prompt = factory_cli.nudge_prompt("demo", verify_task)
+        self.assertIn(".agents/agents/reviewer.md", verify_prompt)
+        self.assertIn("changes-requested", verify_prompt)
+
+
+class FinishTests(unittest.TestCase):
+    def test_finish_ticks_validates_archives_and_commits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            change_dir = root / "openspec" / "changes" / "demo"
+            change_dir.mkdir(parents=True)
+            (change_dir / "tasks.md").write_text(VALID_TASKS, encoding="utf-8")
+            (root / "openspec" / "specs").mkdir(parents=True)
+            (root / "openspec" / "specs" / ".gitkeep").write_text("", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-qm", "initial"], cwd=root, check=True)
+
+            fake_bin = Path(tmp) / "bin"
+            fake_bin.mkdir()
+            openspec = fake_bin / "openspec"
+            openspec.write_text(
+                """#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = "validate" ]; then
+  echo "Change '$2' is valid"
+  exit 0
+fi
+if [ "$1" = "archive" ]; then
+  change="$2"
+  mkdir -p "openspec/changes/archive/2026-12-20-${change}"
+  mv "openspec/changes/${change}/"* "openspec/changes/archive/2026-12-20-${change}/"
+  rmdir "openspec/changes/${change}"
+  mkdir -p "openspec/specs/${change}-spec"
+  echo "# spec" > "openspec/specs/${change}-spec/spec.md"
+  echo "archived"
+  exit 0
+fi
+exit 2
+""",
+                encoding="utf-8",
+            )
+            os.chmod(openspec, os.stat(openspec).st_mode | stat.S_IXUSR)
+            env = os.environ.copy()
+            env["PATH"] = f"{fake_bin}:{env['PATH']}"
+            result = subprocess.run(
+                [sys.executable, str(FACTORY_CLI_PATH), "--root", str(root), "finish", "demo"],
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            archived = root / "openspec" / "changes" / "archive" / "2026-12-20-demo" / "tasks.md"
+            self.assertTrue(archived.exists())
+            self.assertNotIn("- [ ]", archived.read_text(encoding="utf-8"))
+            self.assertIn("- [x] 2.1", archived.read_text(encoding="utf-8"))
+            log = subprocess.run(
+                ["git", "log", "--oneline", "-1"], cwd=root, text=True, capture_output=True
+            ).stdout
+            self.assertIn("Archive demo", log)
+            status = subprocess.run(
+                ["git", "status", "--porcelain"], cwd=root, text=True, capture_output=True
+            ).stdout
+            self.assertEqual(status.strip(), "")
+
+
+class FakeMcp:
+    """Tiny in-process Kangentic MCP double for start/watch integration tests."""
+
+    def __init__(self):
+        self.tool_calls: list[tuple[str, dict]] = []
+        self.workflow_state = "running"
+        self.workflow_text = ""
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                request = json.loads(self.rfile.read(length).decode("utf-8"))
+                method = request.get("method")
+                if method == "tools/list":
+                    result = {
+                        "tools": [
+                            {"name": name}
+                            for name in [
+                                "kangentic_save_workflow",
+                                "kangentic_start_workflow",
+                                "kangentic_get_workflow",
+                                "kangentic_list_workflows",
+                                "kangentic_list_sessions",
+                                "kangentic_send_session_message",
+                                "kangentic_pause_workflow",
+                                "kangentic_resume_workflow",
+                                "kangentic_move_task",
+                            ]
+                        ]
+                    }
+                    payload = {"jsonrpc": "2.0", "id": request.get("id"), "result": result}
+                elif method == "tools/call":
+                    name = request["params"]["name"]
+                    arguments = request["params"].get("arguments") or {}
+                    outer.tool_calls.append((name, arguments))
+                    text = outer.handle_call(name, arguments)
+                    result_obj = {"content": [{"type": "text", "text": text}]}
+                    if text.startswith("ERROR:"):
+                        result_obj["isError"] = True
+                    payload = {
+                        "jsonrpc": "2.0",
+                        "id": request.get("id"),
+                        "result": result_obj,
+                    }
+                else:
+                    payload = {
+                        "jsonrpc": "2.0",
+                        "id": request.get("id"),
+                        "error": {"message": f"unknown method {method}"},
+                    }
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    @property
+    def url(self) -> str:
+        host, port = self.server.server_address
+        return f"http://{host}:{port}/mcp/test"
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    def handle_call(self, name: str, arguments: dict) -> str:
+        if name == "kangentic_save_workflow":
+            return f"Saved draft workflow '{arguments.get('title')}'."
+        if name == "kangentic_start_workflow":
+            return f"Started \"{arguments.get('workflow')}\"."
+        if name == "kangentic_list_workflows":
+            if self.workflow_state == "complete":
+                return "This project has no unfinished workflows."
+            return f'- "Implement demo" (id wf-1): running, 0 of 1 done, revision 1.'
+        if name == "kangentic_get_workflow":
+            if self.workflow_state == "complete":
+                return (
+                    'Workflow "Implement demo" (id wf-1), complete, revision 2.\n'
+                    "1 of 1 done.\nTasks:\n"
+                    "- #10 [demo] 1.1 Task. In Done. Route: Executing > Verify > Ready to Merge.\n"
+                )
+            return (
+                'Workflow "Implement demo" (id wf-1), running, revision 1.\n'
+                "0 of 1 done.\nTasks:\n"
+                "- #10 [demo] 1.1 Task. In Ready to Merge. Route: Executing > Verify > Ready to Merge.\n"
+            )
+        if name == "kangentic_list_sessions":
+            return (
+                'Sessions for "Task" (1 sessions):\n\n'
+                "  #1: running | started: now | tool calls: 0 | runtime: 0s\n"
+            )
+        if name == "kangentic_move_task":
+            # Kangentic refuses MCP Done moves for workflow tasks, even while
+            # paused. Simulate the owner dragging the card to Done after the merge.
+            self.workflow_state = "complete"
+            return "ERROR: #10 is locked while Implement demo runs."
+        if name == "kangentic_send_session_message":
+            return "Message delivered."
+        return ""
+
+
+class AutomationLoopTests(unittest.TestCase):
+    def _setup_repo(self, tmp: Path, *, worktree: bool = False) -> Path:
+        root = tmp / "repo"
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+        change_dir = root / "openspec" / "changes" / "demo"
+        change_dir.mkdir(parents=True)
+        (change_dir / "tasks.md").write_text(VALID_TASKS, encoding="utf-8")
+        (root / "README.md").write_text("base\n", encoding="utf-8")
+        (root / "kangentic.json").write_text(
+            json.dumps({"defaultBaseBranch": "main"}), encoding="utf-8"
+        )
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(["git", "commit", "-qm", "initial"], cwd=root, check=True)
+        if worktree:
+            wt = root / ".kangentic" / "worktrees" / "10"
+            wt.parent.mkdir(parents=True)
+            subprocess.run(
+                ["git", "worktree", "add", "-q", "-b", "demo-task", str(wt), "main"],
+                cwd=root,
+                check=True,
+            )
+            (wt / "feature.txt").write_text("task change\n", encoding="utf-8")
+            kangentic_dir = root / ".kangentic"
+            (kangentic_dir / ".gitignore").write_text("worktrees/\n", encoding="utf-8")
+        return root
+
+    def _write_mcp(self, root: Path, fake: FakeMcp) -> None:
+        mcp_dir = root / ".kangentic"
+        mcp_dir.mkdir(exist_ok=True)
+        (mcp_dir / "mcp-config.json").write_text(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        "kangentic": {
+                            "type": "http",
+                            "url": fake.url,
+                            "headers": {"X-Kangentic-Token": "test-token"},
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def test_start_creates_and_starts_deterministic_workflow(self):
+        fake = FakeMcp()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = self._setup_repo(Path(tmp))
+                self._write_mcp(root, fake)
+                result = subprocess.run(
+                    [sys.executable, str(FACTORY_CLI_PATH), "start", "demo"],
+                    cwd=root,
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                names = [name for name, _ in fake.tool_calls]
+                self.assertEqual(names, ["kangentic_save_workflow", "kangentic_start_workflow"])
+                payload = fake.tool_calls[0][1]
+                self.assertEqual(payload["title"], "Implement demo")
+                self.assertEqual(len(payload["tasks"]), 3)
+                self.assertEqual(payload["tasks"][0]["routeStart"], "Executing")
+                self.assertEqual(payload["tasks"][0]["routeLast"], "Ready to Merge")
+                self.assertEqual(
+                    payload["links"],
+                    [
+                        {"blocker": "t1-1", "blocked": "t2-1"},
+                        {"blocker": "t1-2", "blocked": "t2-1"},
+                    ],
+                )
+                self.assertEqual(
+                    fake.tool_calls[1][1],
+                    {"workflow": "Implement demo"},
+                )
+                self.assertIn("Started", result.stdout)
+        finally:
+            fake.close()
+
+    def test_watch_auto_merge_commits_merges_and_leaves_done_move_to_owner(self):
+        fake = FakeMcp()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = self._setup_repo(Path(tmp), worktree=True)
+                self._write_mcp(root, fake)
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(FACTORY_CLI_PATH),
+                        "watch",
+                        "demo",
+                        "--auto-merge",
+                        "--interval",
+                        "0.05",
+                        "--nudge-after",
+                        "0",
+                    ],
+                    cwd=root,
+                    text=True,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((root / "feature.txt").exists())
+                self.assertEqual((root / "feature.txt").read_text(), "task change\n")
+                names = [name for name, _ in fake.tool_calls]
+                self.assertIn("kangentic_move_task", names)
+                self.assertNotIn("kangentic_pause_workflow", names)
+                self.assertNotIn("kangentic_resume_workflow", names)
+                self.assertIn("drag it to Done", result.stdout)
+                log = subprocess.run(
+                    ["git", "log", "--oneline", "-3"],
+                    cwd=root,
+                    text=True,
+                    capture_output=True,
+                ).stdout
+                self.assertIn("Merge task #10", log)
+                self.assertIn("Task #10: Task", log)
+                self.assertIn("complete", result.stdout.lower())
+        finally:
+            fake.close()
+
+
+class InitSyncTests(unittest.TestCase):
+    def test_init_copy_and_sync_three_way(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "app"
+            target.mkdir()
+            env = os.environ.copy()
+            env["FACTORY_TEMPLATE_ROOT"] = str(TEMPLATE)
+            env["FACTORY_OWNERSHIP_MANIFEST"] = str(AI_FACTORY / "ownership.json")
+            result = subprocess.run(
+                [str(AI_FACTORY / "bin" / "factory"), "init", str(target)],
+                text=True,
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((target / "factory" / "bin" / "factory").exists())
+            self.assertTrue((target / "factory" / "board.recipe.json").exists())
+            self.assertTrue((target / "kangentic.json").exists())
+            self.assertTrue((target / ".factory" / "lock.json").exists())
+            self.assertTrue((target / ".agents" / "agents" / "architect.md").exists())
+            self.assertTrue((target / "openspec" / "config.yaml").exists())
+            self.assertTrue((target / "adr" / "README.md").exists())
+            self.assertIn("baseline/", (target / ".factory" / ".gitignore").read_text())
+
+            # Local edit to a shared file against a baseline, then sync a
+            # modified template should 3-way merge cleanly.
+            app_config = target / "openspec" / "config.yaml"
+            app_config.write_text(
+                app_config.read_text().replace("<app-name>", "my-app"), encoding="utf-8"
+            )
+            temp_template = Path(tmp) / "template-copy"
+            subprocess.run(["cp", "-R", str(TEMPLATE), str(temp_template)], check=True)
+            shutil = __import__("shutil")
+            shutil.copy2(
+                AI_FACTORY / "ownership.json", temp_template.parent / "ownership.json"
+            )
+            template_config = temp_template / "openspec" / "config.yaml"
+            template_config.write_text(
+                template_config.read_text() + "\n# template note\n", encoding="utf-8"
+            )
+            template_cli = temp_template / "factory" / "bin" / "factory"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(template_cli),
+                    "sync",
+                    str(target),
+                    "--template",
+                    str(temp_template),
+                    "--manifest",
+                    str(temp_template.parent / "ownership.json"),
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            merged = app_config.read_text()
+            self.assertIn("my-app", merged)
+            self.assertIn("# template note", merged)
+
+            # A conflicting edit creates .factory-new and returns nonzero.
+            app_config.write_text(
+                app_config.read_text().replace("Example commands:", "Local heading:"),
+                encoding="utf-8",
+            )
+            template_config.write_text(
+                template_config.read_text().replace("Example commands:", "Template heading:"),
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(template_cli),
+                    "sync",
+                    str(target),
+                    "--template",
+                    str(temp_template),
+                    "--manifest",
+                    str(temp_template.parent / "ownership.json"),
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue((target / "openspec" / "config.yaml.factory-new").exists())
+            self.assertIn("Local heading:", app_config.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

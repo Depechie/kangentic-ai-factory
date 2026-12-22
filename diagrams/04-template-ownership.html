@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Four ownership classes in the template · Tree</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1360px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.75rem;
+    }
+    .lede {
+      color: var(--color-muted);
+      font-size: 0.95rem;
+      line-height: 1.5;
+      max-width: 82ch;
+      margin-bottom: 1.5rem;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    .caption {
+      color: var(--color-muted);
+      font-size: 0.82rem;
+      line-height: 1.5;
+      margin-top: 1rem;
+      max-width: 95ch;
+    }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Tree · Diagram Design</p>
+    <h1>Four ownership classes in the template</h1>
+    <p class="lede">The template is an overlay with a lockfile, not a fork: upstream files converge when untouched, factory files update with the overlay, three shared files merge three ways, and project-owned work is never overwritten.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="04-template-ownership-title 04-template-ownership-desc">
+        <title id="04-template-ownership-title">Four ownership classes in the template</title>
+        <desc id="04-template-ownership-desc">Tree diagram showing a factory app repository branching into upstream-owned, factory-owned, focal shared-patched and project-owned files, with the update rule under each branch.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Connectors (drawn before nodes) -->
+        <path d="M 640 192 L 640 232" fill="none" stroke="#4f5d75" stroke-width="1"/>
+        <path d="M 212 232 L 1064 232" fill="none" stroke="#4f5d75" stroke-width="1"/>
+        <line x1="212" y1="232" x2="212" y2="288" stroke="#4f5d75" stroke-width="1"/>
+        <line x1="496" y1="232" x2="496" y2="288" stroke="#4f5d75" stroke-width="1"/>
+        <line x1="780" y1="232" x2="780" y2="288" stroke="#4f5d75" stroke-width="1"/>
+        <line x1="1064" y1="232" x2="1064" y2="288" stroke="#4f5d75" stroke-width="1"/>
+
+        <!-- Root -->
+        <rect x="520" y="128" width="240" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="520" y="128" width="240" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="640" y="156" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Factory app repo</text>
+        <text x="640" y="174" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">lockfile pins both components</text>
+
+        <!-- Child: Upstream-owned -->
+        <rect x="80" y="288" width="264" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="288" width="264" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="212" y="322" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Upstream-owned</text>
+        <text x="212" y="342" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">skills · schema · agents</text>
+        <text x="212" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">REPLACE IF UNTOUCHED</text>
+
+        <!-- Child: Factory-owned -->
+        <rect x="364" y="288" width="264" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="364" y="288" width="264" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="496" y="322" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Factory-owned</text>
+        <text x="496" y="342" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">factory/ · roles · board recipe</text>
+        <text x="496" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">REPLACE ON SYNC</text>
+
+        <!-- Child: Shared, patched (focal) -->
+        <rect x="648" y="288" width="264" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="648" y="288" width="264" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="780" y="322" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Shared, patched</text>
+        <text x="780" y="342" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">AGENTS.md · config.yaml</text>
+        <text x="780" y="358" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">opencode.json</text>
+        <text x="780" y="396" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">3-WAY MERGE</text>
+
+        <!-- Child: Project-owned -->
+        <rect x="932" y="288" width="264" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="932" y="288" width="264" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="1064" y="322" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Project-owned</text>
+        <text x="1064" y="342" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">app code · specs · ADRs · board</text>
+        <text x="1064" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">NEVER OVERWRITE</text>
+
+        <!-- Editorial aside -->
+        <text x="640" y="504" fill="#4f5d75" font-size="14" font-family="'Instrument Serif', serif" font-style="italic" text-anchor="middle">The factory edits only the shared-patched surface; everything else is additive or left alone.</text>
+      </svg>
+    </div>
+
+    <p class="caption"><code>factory sync</code> fetches the pinned upstream commit range, replaces untouched upstream files, 3-way merges locally edited shared files, updates factory-owned files from the overlay version, then runs <code>openspec schema validate intent-driven</code>. Kangentic is not vendored: the app owns and migrates its own config, while the board recipe is offered to existing projects as a diff.</p>
+  </div>
+</body>
+</html>

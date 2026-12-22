@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Bootstrap wrapper for the AI Factory template workspace.
+# Project repositories use the copied `factory/bin/factory` executable.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export FACTORY_TEMPLATE_ROOT="${FACTORY_TEMPLATE_ROOT:-$ROOT/template}"
+export FACTORY_OWNERSHIP_MANIFEST="${FACTORY_OWNERSHIP_MANIFEST:-$ROOT/ownership.json}"
+exec python3 "$ROOT/template/factory/bin/factory" "$@"

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Factory at a glance · Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1360px; width: 100%; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.75rem;
+    }
+    .lede {
+      color: var(--color-muted);
+      font-size: 0.95rem;
+      line-height: 1.5;
+      max-width: 70ch;
+      margin-bottom: 1.5rem;
+    }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    .caption {
+      color: var(--color-muted);
+      font-size: 0.82rem;
+      line-height: 1.5;
+      margin-top: 1rem;
+      max-width: 90ch;
+    }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Diagram Design</p>
+    <h1>AI Factory at a glance</h1>
+    <p class="lede">OpenSpec is the durable memory, Kangentic is the control plane, and OpenCode role agents do the work in worktrees. The human owns the gates the agents cannot.</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="01-factory-overview-title 01-factory-overview-desc">
+        <title id="01-factory-overview-title">AI Factory at a glance</title>
+        <desc id="01-factory-overview-desc">Architecture diagram showing a human owner and role agents, Kangentic's factory board and worktrees, and the project repository with OpenSpec changes, living specs, factory files and app code.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Zones (drawn first) -->
+        <rect x="40" y="40" width="360" height="352" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="120" y="44" width="200" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="220" y="53" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">ACTORS + CONTRACT</text>
+
+        <rect x="440" y="40" width="800" height="352" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="680" y="44" width="320" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="840" y="53" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">KANGENTIC · CONTROL PLANE</text>
+
+        <rect x="40" y="432" width="1200" height="264" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="56" y="436" width="284" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="198" y="445" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">PROJECT REPO · DURABLE TRUTH</text>
+
+        <!-- Arrows (drawn before boxes) -->
+        <!-- Owner → Board: approve/start -->
+        <line x1="368" y1="156" x2="872" y2="156" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect x="582" y="136" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="146" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APPROVE</text>
+
+        <!-- Board → Agents: spawn + route -->
+        <path d="M 872,180 H 800 Q 792,180 792,188 V 256 Q 792,264 784,264 H 368" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="536" y="244" width="112" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="592" y="253" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SPAWN + ROUTE</text>
+
+        <!-- Agents → Worktrees: run in -->
+        <line x1="368" y1="312" x2="872" y2="312" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="588" y="292" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="301" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RUN IN</text>
+
+        <!-- Worktrees → App code: PR merge -->
+        <path d="M 1024,352 V 504" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="1032" y="420" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1068" y="430" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PR MERGE</text>
+
+        <!-- OpenSpec change → Living specs: archive syncs -->
+        <line x1="328" y1="556" x2="368" y2="556" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Node: Owner -->
+        <rect x="72" y="120" width="296" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="120" width="296" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="220" y="152" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Human owner</text>
+        <text x="220" y="168" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">approve · start · merge</text>
+
+        <!-- Node: Agent sessions -->
+        <rect x="72" y="224" width="296" height="112" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="224" width="296" height="112" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="220" y="266" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Agent sessions</text>
+        <text x="220" y="284" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">architect · developer</text>
+        <text x="220" y="300" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">reviewer · factory-lead</text>
+        <text x="220" y="318" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">one worktree per task card</text>
+
+        <!-- Node: Board (focal) -->
+        <rect x="872" y="112" width="304" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="872" y="112" width="304" height="88" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="1024" y="150" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Factory board</text>
+        <text x="1024" y="168" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">gates · automations · workflows</text>
+        <text x="1024" y="184" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">committed kangentic.json</text>
+
+        <!-- Node: Worktrees -->
+        <rect x="872" y="264" width="304" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="872" y="264" width="304" height="88" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="1024" y="302" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Worktrees + PRs</text>
+        <text x="1024" y="320" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">one branch per task</text>
+        <text x="1024" y="336" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">human merge at Ready to Merge</text>
+
+        <!-- Node: OpenSpec change -->
+        <rect x="72" y="504" width="256" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="504" width="256" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="200" y="546" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">OpenSpec change</text>
+        <text x="200" y="564" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">proposal · specs · design</text>
+        <text x="200" y="580" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">adr.md · tasks.md</text>
+
+        <!-- Node: Living specs + ADRs -->
+        <rect x="368" y="504" width="232" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="368" y="504" width="232" height="104" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="484" y="546" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Living specs + ADRs</text>
+        <text x="484" y="564" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">synced on archive</text>
+        <text x="484" y="580" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">openspec/specs · adr/</text>
+
+        <!-- Node: Factory files -->
+        <rect x="640" y="504" width="240" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="640" y="504" width="240" height="104" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="760" y="546" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Factory files</text>
+        <text x="760" y="564" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">roles · skills · recipe</text>
+        <text x="760" y="580" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">.agents/ · .opencode/ · factory/</text>
+
+        <!-- Node: App code + tests -->
+        <rect x="920" y="504" width="288" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="920" y="504" width="288" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="1064" y="546" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">App code + tests</text>
+        <text x="1064" y="564" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">merged on main</text>
+        <text x="1064" y="580" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">one reviewable diff per task</text>
+      </svg>
+    </div>
+
+    <p class="caption">Roles and skills configure how agents work; <code>kangentic.json</code> configures the board. The architect writes only the spec and ADR documents, and the board advances only on the last status line an agent writes.</p>
+  </div>
+</body>
+</html>

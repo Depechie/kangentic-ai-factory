@@ -1,0 +1,219 @@
+{
+  "version": 3,
+  "columns": [
+    {
+      "id": "9a760004-a0d9-4ec2-8bb1-d94a4df9d3af",
+      "name": "To Do",
+      "role": "todo",
+      "description": "Intake queue for changes and workflow tasks. Nothing starts until a card is moved or a workflow is started.",
+      "icon": "layers",
+      "color": "#6b7280"
+    },
+    {
+      "id": "da1ee671-549e-4516-9b57-d5edca446bf7",
+      "name": "Architect",
+      "description": "Planning gate: writes the OpenSpec change artifacts from a request, never application code. Required for every change.",
+      "icon": "map",
+      "color": "#8b5cf6",
+      "autoSpawn": true,
+      "agentOverride": "opencode",
+      "modelOverride": "headroom-opencode-go/deepseek-v4.1-flash",
+      "sessionTarget": "isolated",
+      "automations": {
+        "firstMessage": {
+          "message": "You are the AI Factory Architect for this card.\n\nRead factory/AGENTS.md and .agents/agents/architect.md from the task worktree and follow them in full.\n\nChange request:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nProduce only the OpenSpec artifacts under openspec/changes/<change-name>/; never edit application source or tests. End with the required [STATUS] line as the final line."
+        },
+        "onTurnEnd": [
+          {
+            "name": "Approve spec and send to Spec Review",
+            "type": "move_to_column",
+            "condition": {
+              "text": "*STATUS done*"
+            },
+            "targetColumn": "Spec Review"
+          },
+          {
+            "name": "Park blocked or failed",
+            "type": "notify",
+            "condition": {
+              "text": [
+                "*STATUS blocked-on*",
+                "*STATUS failed*"
+              ]
+            },
+            "title": "{{title}} blocked",
+            "body": "{{agentReply}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ed05a716-c711-4fb0-aafc-d53cdc1175eb",
+      "name": "Spec Review",
+      "description": "Read-only independent review of the OpenSpec change. Required for every change before Plan Approval.",
+      "icon": "search-check",
+      "color": "#f59e0b",
+      "autoSpawn": true,
+      "agentOverride": "opencode",
+      "modelOverride": "headroom-opencode-go/glm-5.3",
+      "sessionTarget": "isolated",
+      "sessionSpawnStrategy": "always_spawn_new",
+      "automations": {
+        "firstMessage": {
+          "message": "You are the AI Factory Spec Reviewer for this card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Review the active OpenSpec change under openspec/changes/ that responds to this card (use the card title and description to identify it) and every planning artifact in it. Check that requirements are testable, the design addresses the cause, and tasks.md follows the task contract. Read-only; do not edit files or run tests.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line."
+        },
+        "onTurnEnd": [
+          {
+            "name": "Return to Architect with review",
+            "type": "move_to_column",
+            "condition": {
+              "text": "*STATUS changes-requested*"
+            },
+            "maxRuns": 2,
+            "targetColumn": "Architect",
+            "message": "Spec Review requested changes. Treat its verdict as the fix contract:\n\n{{agentReply}}"
+          },
+          {
+            "name": "Approve spec and send to Plan Approval",
+            "type": "move_to_column",
+            "condition": {
+              "text": "*STATUS done*"
+            },
+            "targetColumn": "Plan Approval"
+          },
+          {
+            "name": "Park blocked or failed",
+            "type": "notify",
+            "condition": {
+              "text": [
+                "*STATUS blocked-on*",
+                "*STATUS failed*"
+              ]
+            },
+            "title": "{{title}} review blocked",
+            "body": "{{agentReply}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "7f4313e1-999b-467c-bf71-7ea5fa075d38",
+      "name": "Plan Approval",
+      "description": "Human gate. Review the change, merge the spec to main, then create or start the implementation workflow. Not for implementation task cards.",
+      "icon": "stamp",
+      "color": "#eab308",
+      "autoSpawn": false
+    },
+    {
+      "id": "41cb9e13-f9db-40e8-ab89-093dc71aad32",
+      "name": "Executing",
+      "description": "Implements exactly one approved task from tasks.md in its own worktree. Only task cards from an implementation workflow visit this column.",
+      "icon": "square-terminal",
+      "autoSpawn": true,
+      "agentOverride": "opencode",
+      "modelOverride": "headroom-opencode-go/deepseek-v4.1-flash",
+      "sessionTarget": "isolated",
+      "automations": {
+        "firstMessage": {
+          "message": "You are the AI Factory Developer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/developer.md from the task worktree and follow them in full. Implement only the single task described on this card; work test-first, then run the task's verify command. Do not edit tasks.md or files outside the task's declared scope.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with the required [STATUS] line as the final line."
+        },
+        "onTurnEnd": [
+          {
+            "name": "Send task to Verify",
+            "type": "move_to_column",
+            "condition": {
+              "text": "*STATUS done*"
+            },
+            "targetColumn": "Verify"
+          },
+          {
+            "name": "Park blocked or failed",
+            "type": "notify",
+            "condition": {
+              "text": [
+                "*STATUS blocked-on*",
+                "*STATUS failed*"
+              ]
+            },
+            "title": "{{title}} blocked",
+            "body": "{{agentReply}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "9f7617e1-026b-457b-8176-e111e59e26fd",
+      "name": "Verify",
+      "description": "Read-only independent verification of one task diff against its spec. Required for every implementation task.",
+      "icon": "badge-check",
+      "color": "#f97316",
+      "autoSpawn": true,
+      "agentOverride": "opencode",
+      "modelOverride": "headroom-opencode-go/glm-5.3",
+      "sessionTarget": "isolated",
+      "sessionSpawnStrategy": "always_spawn_new",
+      "automations": {
+        "firstMessage": {
+          "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line."
+        },
+        "onTurnEnd": [
+          {
+            "name": "Return to developer with verdict",
+            "type": "move_to_column",
+            "condition": {
+              "text": "*STATUS changes-requested*"
+            },
+            "maxRuns": 2,
+            "targetColumn": "Executing",
+            "message": "The reviewer requested changes. Treat the full verdict as the fix contract:\n\n{{agentReply}}"
+          },
+          {
+            "name": "Pass task to Ready to Merge",
+            "type": "move_to_column",
+            "condition": {
+              "text": "*STATUS done*"
+            },
+            "targetColumn": "Ready to Merge"
+          },
+          {
+            "name": "Park blocked or failed",
+            "type": "notify",
+            "condition": {
+              "text": [
+                "*STATUS blocked-on*",
+                "*STATUS failed*"
+              ]
+            },
+            "title": "{{title}} verification blocked",
+            "body": "{{agentReply}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dfa1759a-337f-4454-be1c-fa1b3807e17a",
+      "name": "Ready to Merge",
+      "description": "Human gate. Merge the task PR into main and move the task card to Done. Implementation tasks end their route here.",
+      "icon": "git-merge",
+      "color": "#14b8a6",
+      "autoSpawn": false
+    },
+    {
+      "id": "35f90c25-be31-4a68-9bf2-22f518ee4f53",
+      "name": "Archive",
+      "description": "Project-level terminal integration for a change: check off completed tasks in tasks.md, run verify and archive on main, and sync living specs. Only a final integration task visits this column; implementation tasks skip it.",
+      "icon": "archive",
+      "color": "#64748b",
+      "autoSpawn": false
+    },
+    {
+      "id": "caedecf8-d7dd-46a2-8997-cd759bab1e4d",
+      "name": "Done",
+      "role": "done",
+      "description": "Completed work.",
+      "icon": "circle-check-big",
+      "color": "#10b981"
+    }
+  ],
+  "defaultBaseBranch": "main"
+}

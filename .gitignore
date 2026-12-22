@@ -1,0 +1,8 @@
+.DS_Store
+
+# Project-local skill fetched on demand via scripts/skill-box.sh (third-party)
+.opencode/skills/diagram-design/
+
+# Python bytecode from factory CLI/tests
+__pycache__/
+*.pyc

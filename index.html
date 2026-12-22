@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Factory · Documentation diagrams</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper:   #f5f5f5;
+      --surface: #ffffff;
+      --ink:     #2d3142;
+      --muted:   #4f5d75;
+      --soft:    #5a6580;
+      --accent:  #bf4520;
+      --rule:    rgba(45,49,66,0.14);
+      --font-sans:  'Geist', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:  'Geist Mono', ui-monospace, monospace;
+    }
+    html { background: var(--paper); }
+    body {
+      font-family: var(--font-sans);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.5;
+      padding: 4rem 2rem 3rem;
+    }
+    .shell { max-width: 1200px; margin: 0 auto; }
+    .topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.25rem;
+    }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .status {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--soft);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 0.35rem 0.55rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(2.3rem, 5vw + 1rem, 4rem);
+      font-weight: 400;
+      letter-spacing: -0.025em;
+      line-height: 1.05;
+      margin-bottom: 1.1rem;
+      max-width: 16ch;
+    }
+    .lede {
+      color: var(--muted);
+      font-size: clamp(1rem, 0.4vw + 0.95rem, 1.12rem);
+      max-width: 72ch;
+      margin-bottom: 1.1rem;
+    }
+    .principles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.5rem;
+      list-style: none;
+      margin-bottom: 2.75rem;
+      color: var(--soft);
+      font-size: 0.86rem;
+    }
+    .principles li::before {
+      content: "";
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--ink);
+      margin-right: 0.55rem;
+      vertical-align: 0.16em;
+    }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      border-top: 1px solid var(--rule);
+      padding-top: 1rem;
+      margin-bottom: 1.25rem;
+    }
+    .section-head h2 {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .section-head span {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      color: var(--soft);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+    .card {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 1.5rem 1.5rem 1.35rem;
+      color: inherit;
+      text-decoration: none;
+      transition: border-color 140ms ease, transform 140ms ease;
+    }
+    .card:hover {
+      border-color: var(--ink);
+      transform: translateY(-2px);
+    }
+    .card:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    .card.span-7 { grid-column: span 7; }
+    .card.span-5 { grid-column: span 5; }
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 0.9rem;
+    }
+    .card-index {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      color: var(--muted);
+    }
+    .card-type {
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--soft);
+    }
+    .thumb {
+      height: 118px;
+      margin-bottom: 1.15rem;
+      background: var(--paper);
+      border: 1px solid rgba(45,49,66,0.08);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .thumb svg { width: 100%; height: 100%; display: block; }
+    .card h3 {
+      font-family: var(--font-sans);
+      font-size: 1.12rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.3;
+      margin-bottom: 0.45rem;
+    }
+    .card p {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.55;
+      max-width: 52ch;
+      margin-bottom: 1.2rem;
+    }
+    .card-link {
+      margin-top: auto;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+    .card-link::after { content: " →"; }
+    .card:hover .card-link { text-decoration: underline; text-underline-offset: 3px; }
+    footer {
+      border-top: 1px solid var(--rule);
+      margin-top: 2.75rem;
+      padding-top: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem 2rem;
+      color: var(--soft);
+      font-size: 0.8rem;
+    }
+    footer a { color: var(--muted); text-underline-offset: 3px; }
+    footer a:hover { color: var(--ink); }
+    @media (max-width: 820px) {
+      body { padding: 2.5rem 1.25rem 2rem; }
+      .card.span-7, .card.span-5 { grid-column: span 12; }
+      h1 { max-width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card { transition: none; }
+      .card:hover { transform: none; }
+    }
+    @media print {
+      body { padding: 1cm; }
+      .card:hover { transform: none; }
+      .card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topline">
+      <p class="eyebrow">AI Factory · Documentation</p>
+      <span class="status">Design agreed · not built yet</span>
+    </div>
+
+    <h1>From intent to archived change.</h1>
+    <p class="lede">Four diagrams describe a reusable software factory built from OpenSpec's durable artifacts, Kangentic's visual control plane and OpenCode role agents. Start with the architecture, then read the gates and the task loop it drives.</p>
+    <ul class="principles">
+      <li>OpenSpec files are the memory</li>
+      <li>The board is rebuildable control state</li>
+      <li>Agents hand off through artifacts and a status line</li>
+    </ul>
+
+    <div class="section-head">
+      <h2>Diagram set</h2>
+      <span>4 figures · static HTML/SVG · 1280 × 720</span>
+    </div>
+
+    <div class="grid">
+      <a class="card span-7" href="diagrams/01-factory-overview.html">
+        <div class="card-meta">
+          <span class="card-index">01 / 04</span>
+          <span class="card-type">Architecture</span>
+        </div>
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" fill="none">
+            <rect x="8" y="8" width="88" height="80" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.18)"/>
+            <rect x="112" y="8" width="200" height="80" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.18)"/>
+            <rect x="20" y="20" width="64" height="22" rx="6" fill="#ffffff" stroke="#2d3142"/>
+            <rect x="20" y="54" width="64" height="22" rx="6" fill="#ffffff" stroke="#2d3142"/>
+            <rect x="136" y="16" width="76" height="24" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520"/>
+            <rect x="224" y="54" width="76" height="24" rx="6" fill="#ffffff" stroke="#2d3142"/>
+            <path d="M84 31 H136" stroke="#bf4520" stroke-width="1.2"/>
+            <path d="M136 48 H124 Q120 48 120 52 V68 Q120 72 124 72 H132" stroke="#4f5d75" stroke-width="1.2" transform="translate(0 -3)"/>
+            <path d="M84 65 H224" stroke="#4f5d75" stroke-width="1.2"/>
+          </svg>
+        </div>
+        <h3>AI Factory at a glance</h3>
+        <p>The three planes: agents and the human owner, Kangentic's board and worktrees, and the project repo's OpenSpec change, living specs, ADRs and factory files.</p>
+        <span class="card-link">Open diagram</span>
+      </a>
+
+      <a class="card span-5" href="diagrams/02-factory-gates.html">
+        <div class="card-meta">
+          <span class="card-index">02 / 04</span>
+          <span class="card-type">Steps</span>
+        </div>
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" fill="none">
+            <g stroke="#bfc0c0" stroke-width="1">
+              <path d="M28 56 V30"/><path d="M72 56 V30"/><path d="M116 56 V30"/><path d="M160 56 V30"/><path d="M204 56 V30"/><path d="M248 56 V30"/><path d="M292 56 V30"/>
+            </g>
+            <g>
+              <rect x="8" y="38" width="40" height="18" fill="rgba(45,49,66,0.05)"/>
+              <rect x="52" y="38" width="40" height="18" fill="rgba(45,49,66,0.09)"/>
+              <rect x="96" y="38" width="40" height="18" fill="rgba(191,69,32,0.08)"/>
+              <path d="M96 38 H136 M96 56 H136" stroke="#bf4520"/>
+              <rect x="140" y="38" width="40" height="18" fill="rgba(45,49,66,0.09)"/>
+              <rect x="184" y="38" width="40" height="18" fill="rgba(45,49,66,0.05)"/>
+              <rect x="228" y="38" width="40" height="18" fill="rgba(45,49,66,0.09)"/>
+              <rect x="272" y="38" width="40" height="18" fill="rgba(45,49,66,0.05)"/>
+            </g>
+            <g fill="#f5f5f5" stroke="#2d3142">
+              <circle cx="28" cy="47" r="8"/><circle cx="72" cy="47" r="8"/>
+              <circle cx="160" cy="47" r="8"/><circle cx="204" cy="47" r="8"/><circle cx="248" cy="47" r="8"/><circle cx="292" cy="47" r="8"/>
+            </g>
+            <circle cx="116" cy="47" r="8" fill="#f5f5f5" stroke="#bf4520"/>
+          </svg>
+        </div>
+        <h3>Seven gates on the factory board</h3>
+        <p>Architect to Archive in order, with Plan Approval as the human pivot and Verify's review bounce in between.</p>
+        <span class="card-link">Open diagram</span>
+      </a>
+
+      <a class="card span-5" href="diagrams/03-task-delivery-loop.html">
+        <div class="card-meta">
+          <span class="card-index">03 / 04</span>
+          <span class="card-type">Flowchart</span>
+        </div>
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" fill="none">
+            <rect x="120" y="6" width="80" height="16" rx="8" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.3)"/>
+            <rect x="112" y="29" width="96" height="16" rx="4" fill="#ffffff" stroke="#2d3142"/>
+            <polygon points="160,51 190,63 160,75 130,63" fill="#ffffff" stroke="#2d3142"/>
+            <rect x="112" y="79" width="96" height="13" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520"/>
+            <path d="M160 22 V29 M160 45 V51 M160 75 V79" stroke="#4f5d75" stroke-width="1.2"/>
+            <path d="M190 63 H256 V37 H208" stroke="#4f5d75" stroke-width="1.2"/>
+            <circle cx="160" cy="63" r="2.2" fill="#bf4520"/>
+          </svg>
+        </div>
+        <h3>One task card's delivery loop</h3>
+        <p>WaitsFor dependencies, Executing, Verify PASS or a FAIL sent back up to twice, then a human merge at Ready to Merge before Done.</p>
+        <span class="card-link">Open diagram</span>
+      </a>
+
+      <a class="card span-7" href="diagrams/04-template-ownership.html">
+        <div class="card-meta">
+          <span class="card-index">04 / 04</span>
+          <span class="card-type">Tree</span>
+        </div>
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 320 96" xmlns="http://www.w3.org/2000/svg" fill="none">
+            <path d="M160 27 V45 M52 45 H268 M52 45 V59 M124 45 V59 M196 45 V59 M268 45 V59" stroke="#4f5d75" stroke-width="1"/>
+            <rect x="130" y="8" width="60" height="19" rx="4" fill="#ffffff" stroke="#2d3142"/>
+            <rect x="12" y="59" width="80" height="24" rx="4" fill="#ffffff" stroke="#2d3142"/>
+            <rect x="100" y="59" width="80" height="24" rx="4" fill="#ffffff" stroke="#2d3142"/>
+            <rect x="188" y="59" width="80" height="24" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520"/>
+            <rect x="276" y="59" width="34" height="24" rx="4" fill="rgba(45,49,66,0.05)" stroke="#4f5d75"/>
+          </svg>
+        </div>
+        <h3>Four ownership classes in the template</h3>
+        <p>Upstream files converge when untouched, factory files update on sync, three shared files merge three ways and project-owned work is never overwritten.</p>
+        <span class="card-link">Open diagram</span>
+      </a>
+    </div>
+
+    <footer>
+      <span>Minimal-light editorial skin · Diagram Design · static HTML + inline SVG</span>
+      <span><a href="README.md">Project README</a> · design and diagrams in this repository</span>
+    </footer>
+  </div>
+</body>
+</html>

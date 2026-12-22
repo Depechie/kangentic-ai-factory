@@ -1,0 +1,29 @@
+schema: intent-driven
+
+context: |
+  Project: <app-name> — replace this block with the stack, architecture,
+  commands and domain constraints for this repository.
+  Example commands:
+    <test command>
+    <lint/analyze command>
+    <build command>
+  Follow test-driven development: write the failing regression test before the fix.
+
+rules:
+  proposal:
+    - Must use grill-me skill
+  specs: []
+  design: []
+  adr: []
+  tasks:
+    - Every task checkbox must include a self-contained task description and indented metadata lines for files, verify and depends-on.
+
+operations:
+  apply:
+    guidance:
+      - Must use test-driven-development skill
+  archive:
+    guidance:
+      - Must run OpenSpec Sync before archiving
+
+skillsScope: project

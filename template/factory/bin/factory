@@ -1,0 +1,1490 @@
+#!/usr/bin/env python3
+"""AI Factory CLI.
+
+Project commands (run from the repository root or pass --root):
+  factory doctor
+  factory lint [<change>|--all]
+  factory start <change> [--dry-run] [--no-start] [--title TITLE]
+  factory watch <change> [--auto-merge] [--nudge-after SECONDS] [--once]
+  factory merge-task <task-id> [--branch BRANCH] [--no-move]
+  factory finish <change> [--no-commit]
+
+Template commands (run from the template workspace or pass --template):
+  factory init <target> [--force]
+  factory sync [target] [--check] [--template PATH]
+
+The script uses only the Python standard library. Kangentic commands read the
+project MCP config from .kangentic/mcp-config.json (the token is read at
+runtime and never printed)."""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SCRIPT_PATH = Path(__file__).resolve()
+FACTORY_DIR = SCRIPT_PATH.parents[1]
+REPO_FROM_SCRIPT = SCRIPT_PATH.parents[2]
+SCRIPTS_DIR = FACTORY_DIR / "scripts"
+sys.dont_write_bytecode = True
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+try:
+    import lint_tasks  # type: ignore
+except ImportError as exc:  # pragma: no cover - broken install
+    raise SystemExit(f"factory: cannot import lint_tasks from {SCRIPTS_DIR}: {exc}")
+
+
+class FactoryError(Exception):
+    """A user-facing failure."""
+
+
+# ---------------------------------------------------------------------------
+# Small helpers
+# ---------------------------------------------------------------------------
+
+
+def default_root() -> Path:
+    if REPO_FROM_SCRIPT.name == "template":
+        return Path.cwd().resolve()
+    return REPO_FROM_SCRIPT
+
+
+def resolve_root(args: argparse.Namespace) -> Path:
+    root = getattr(args, "root", None)
+    return Path(root).expanduser().resolve() if root else default_root()
+
+
+def run_cmd(
+    cmd: list[str],
+    cwd: Path | None = None,
+    *,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(cmd, cwd=str(cwd) if cwd else None, text=True, capture_output=True)
+    if check and result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise FactoryError(f"command failed ({' '.join(cmd)}): {detail}")
+    return result
+
+
+def git_worktree_dirty(path: Path) -> bool:
+    result = run_cmd(["git", "status", "--porcelain", "--untracked-files=no"], cwd=path)
+    return bool(result.stdout.strip())
+
+
+def default_integration_branch(root: Path) -> str:
+    recipe = root / "kangentic.json"
+    if recipe.exists():
+        try:
+            data = json.loads(recipe.read_text(encoding="utf-8"))
+            branch = data.get("defaultBaseBranch")
+            if isinstance(branch, str) and branch.strip():
+                return branch.strip()
+        except (OSError, json.JSONDecodeError):
+            pass
+    return "main"
+
+
+# ---------------------------------------------------------------------------
+# Kangentic MCP client
+# ---------------------------------------------------------------------------
+
+
+class McpError(FactoryError):
+    """Kangentic MCP error."""
+
+
+class KangenticClient:
+    def __init__(self, root: Path, timeout: float = 30.0) -> None:
+        config_path = root / ".kangentic" / "mcp-config.json"
+        if not config_path.exists():
+            raise McpError(
+                f"Kangentic project config not found at {config_path}. "
+                "Open this project in the Kangentic desktop app once so it writes the file."
+            )
+        try:
+            data = json.loads(config_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise McpError(f"invalid JSON in {config_path}: {exc}") from exc
+        servers = data.get("mcpServers") or {}
+        server = servers.get("kangentic") or next(iter(servers.values()), None)
+        if not isinstance(server, dict) or not server.get("url"):
+            raise McpError(f"no Kangentic HTTP server in {config_path}")
+        self.url = str(server["url"])
+        self.headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        for key, value in (server.get("headers") or {}).items():
+            self.headers[str(key)] = str(value)
+        self.timeout = timeout
+        self._next_id = 1
+
+    @staticmethod
+    def _decode_response(raw: str, content_type: str) -> dict[str, Any]:
+        stripped = raw.lstrip()
+        if "text/event-stream" in content_type or stripped.startswith(("event:", "data:")):
+            messages: list[Any] = []
+            for block in raw.split("\n\n"):
+                data_lines = [line[5:].strip() for line in block.splitlines() if line.startswith("data:")]
+                if not data_lines:
+                    continue
+                payload = "\n".join(data_lines)
+                try:
+                    messages.append(json.loads(payload))
+                except json.JSONDecodeError:
+                    continue
+            for message in reversed(messages):
+                if isinstance(message, dict) and ("result" in message or "error" in message):
+                    return message
+            if messages and isinstance(messages[-1], dict):
+                return messages[-1]
+            raise McpError("empty SSE response from Kangentic MCP")
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise McpError(f"invalid JSON response from Kangentic MCP: {raw[:200]}") from exc
+
+    def _rpc(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        request_id = self._next_id
+        self._next_id += 1
+        body = json.dumps(
+            {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}}
+        ).encode("utf-8")
+        request = urllib.request.Request(self.url, data=body, headers=self.headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                raw = response.read().decode("utf-8", errors="replace")
+                content_type = response.headers.get("Content-Type", "")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise McpError(f"Kangentic MCP HTTP {exc.code}: {detail[:400]}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            raise McpError(
+                f"cannot reach Kangentic MCP at {self.url}: {reason}. "
+                "Is the Kangentic app open with this project?"
+            ) from exc
+        return self._decode_response(raw, content_type)
+
+    def tools_list(self) -> list[dict[str, Any]]:
+        response = self._rpc("tools/list", {})
+        if "error" in response:
+            raise McpError(str(response["error"]))
+        return list((response.get("result") or {}).get("tools") or [])
+
+    def call(self, name: str, arguments: dict[str, Any] | None = None) -> str:
+        response = self._rpc("tools/call", {"name": name, "arguments": arguments or {}})
+        if "error" in response:
+            error = response["error"]
+            if isinstance(error, dict):
+                raise McpError(str(error.get("message") or error))
+            raise McpError(str(error))
+        result = response.get("result") or {}
+        content = result.get("content") or []
+        texts = [
+            item.get("text", "")
+            for item in content
+            if isinstance(item, dict) and item.get("type") == "text"
+        ]
+        text = "\n".join(part for part in texts if part)
+        if result.get("isError"):
+            raise McpError(text or f"{name} failed")
+        return text
+
+
+@dataclass
+class WorkflowTask:
+    id: int
+    title: str
+    column: str
+
+    @property
+    def change_task_id(self) -> str | None:
+        match = re.match(r"^\[[^\]]+\]\s+(\S+)\s+(.*)$", self.title)
+        return match.group(1) if match else None
+
+    @property
+    def short_title(self) -> str:
+        match = re.match(r"^\[[^\]]+\]\s+\S+\s+(.*)$", self.title)
+        return match.group(1) if match else self.title
+
+
+@dataclass
+class WorkflowInfo:
+    title: str
+    state: str
+    done: str | None
+    tasks: list[WorkflowTask]
+    raw: str
+
+
+def parse_workflow_get(text: str) -> WorkflowInfo:
+    title = ""
+    state = ""
+    done = None
+    first_line = text.strip().splitlines()[0] if text.strip() else ""
+    header = re.match(r'^Workflow\s+"([^"]+)"\s+\(id\s+[^)]+\)\s*,\s*([^,]+)', first_line)
+    if header:
+        title = header.group(1)
+        state = header.group(2).strip().lower()
+    done_match = re.search(r"(\d+\s+of\s+\d+\s+done)", text)
+    if done_match:
+        done = done_match.group(1)
+    tasks: list[WorkflowTask] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("- #"):
+            continue
+        match = re.match(r"^-\s+#(\d+)\s+(.*?)(?:\.\s+)?In\s+(.+?)\.\s+Route:", stripped)
+        if not match:
+            continue
+        tasks.append(
+            WorkflowTask(
+                id=int(match.group(1)),
+                title=match.group(2).strip(),
+                column=match.group(3).strip(),
+            )
+        )
+    return WorkflowInfo(title=title, state=state, done=done, tasks=tasks, raw=text)
+
+
+def parse_workflow_list(text: str) -> list[tuple[str, str, str]]:
+    rows: list[tuple[str, str, str]] = []
+    for line in text.splitlines():
+        match = re.match(r'^-\s+"([^"]+)"\s+\(id\s+([^)]+)\):\s*(.*)$', line.strip())
+        if match:
+            rows.append((match.group(1), match.group(2), match.group(3).strip()))
+    return rows
+
+
+def active_workflow_title(client: KangenticClient) -> str | None:
+    rows = parse_workflow_list(client.call("kangentic_list_workflows"))
+    running = [title for title, _id, state in rows if state.lower().startswith(("running", "paused"))]
+    if len(running) == 1:
+        return running[0]
+    return None
+
+
+def workflow_title_for_change(change: str) -> str:
+    return f"Implement {change}"
+
+
+# ---------------------------------------------------------------------------
+# tasks.md lint / workflow planning
+# ---------------------------------------------------------------------------
+
+
+def load_change_tasks(root: Path, change: str) -> lint_tasks.LintResult:
+    tasks_path = root / "openspec" / "changes" / change / "tasks.md"
+    result = lint_tasks.lint_file(tasks_path)
+    if not result.ok:
+        raise FactoryError(lint_tasks.format_result(result))
+    return result
+
+
+def task_key(task_id: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "-", task_id).strip("-")
+    return f"t{cleaned}"[:60]
+
+
+def topological_tasks(tasks: list[lint_tasks.Task]) -> list[lint_tasks.Task]:
+    selected_ids = {task.id for task in tasks}
+    order_index = {task.id: index for index, task in enumerate(tasks)}
+    deps = {
+        task.id: {dep for dep in task.depends_on if dep in selected_ids}
+        for task in tasks
+    }
+    ordered: list[lint_tasks.Task] = []
+    remaining = list(tasks)
+    while remaining:
+        ready = [
+            task
+            for task in remaining
+            if all(dep not in {t.id for t in remaining} for dep in deps[task.id])
+        ]
+        if not ready:
+            # Lint catches cycles, but keep a deterministic fallback.
+            ready = [remaining[0]]
+        ready.sort(key=lambda task: order_index[task.id])
+        chosen = ready[0]
+        ordered.append(chosen)
+        remaining = [task for task in remaining if task.id != chosen.id]
+    return ordered
+
+
+def build_workflow_plan(
+    root: Path,
+    change: str,
+    *,
+    title: str | None = None,
+) -> dict[str, Any]:
+    result = load_change_tasks(root, change)
+    selected = [task for task in result.tasks if not task.checked]
+    if not selected:
+        raise FactoryError(f"no unchecked tasks in openspec/changes/{change}/tasks.md")
+    ordered = topological_tasks(selected)
+    selected_by_id = {task.id: task for task in ordered}
+    keys = {task.id: task_key(task.id) for task in ordered}
+    plan_tasks: list[dict[str, Any]] = []
+    for task in ordered:
+        description = (
+            f"Change: openspec/changes/{change}/\n"
+            f"Task id: {task.id}\n\n"
+            "## Task block (verbatim from tasks.md)\n\n"
+            f"{task.raw_block}\n\n"
+            "## Instructions\n\n"
+            "Read factory/AGENTS.md and .agents/agents/developer.md in the worktree "
+            "and follow them in full. Implement only this task from "
+            f"openspec/changes/{change}/tasks.md; work test-first and run the task's "
+            "verify command. Do not edit tasks.md or files outside the task's declared "
+            "scope. End with the required [STATUS] line as the final line."
+        )
+        if len(description) > 27500:
+            raise FactoryError(
+                f"task {task.id} description is {len(description)} chars; Kangentic max is 27500"
+            )
+        plan_tasks.append(
+            {
+                "key": keys[task.id],
+                "title": f"[{change}] {task.id} {task.title}",
+                "description": description,
+                "routeStart": "Executing",
+                "routeLast": "Ready to Merge",
+            }
+        )
+    links = []
+    for task in ordered:
+        for dep in task.depends_on:
+            if dep in selected_by_id:
+                links.append({"blocker": keys[dep], "blocked": keys[task.id]})
+    workflow_title = title or workflow_title_for_change(change)
+    return {
+        "title": workflow_title,
+        "brief": (
+            f"OpenSpec change: {change}\n"
+            f"Deterministic import of openspec/changes/{change}/tasks.md by factory start. "
+            "No Workflow-agent planning step is required."
+        ),
+        "tasks": plan_tasks,
+        "links": links,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Session / task automation
+# ---------------------------------------------------------------------------
+
+
+def session_latest_status(text: str) -> tuple[str | None, int | None]:
+    lines = [
+        line.strip()
+        for line in text.splitlines()
+        if re.match(r"^#\d+:", line.strip())
+    ]
+    if not lines:
+        return None, None
+    last = lines[-1]
+    after = last.split(":", 1)[1]
+    status = after.split("|", 1)[0].strip().lower()
+    calls_match = re.search(r"tool calls:\s*(\d+)", last)
+    calls = int(calls_match.group(1)) if calls_match else None
+    return status, calls
+
+
+def nudge_prompt(change: str, task: WorkflowTask) -> str:
+    column = task.column.lower()
+    task_id = task.change_task_id or "?"
+    short = task.short_title
+    if column.startswith("executing"):
+        return (
+            "You are the AI Factory Developer for this task card.\n\n"
+            "Read factory/AGENTS.md and .agents/agents/developer.md in the worktree and "
+            f"follow them in full. Implement only task {task_id} ({short}) from "
+            f"openspec/changes/{change}/tasks.md; work test-first and run the task's "
+            "verify command. Do not edit tasks.md or files outside the task's declared "
+            "scope.\n\nEnd with the required [STATUS] line as the final line."
+        )
+    if column.startswith("verify"):
+        return (
+            "You are the AI Factory Reviewer for this task card.\n\n"
+            "Read factory/AGENTS.md and .agents/agents/reviewer.md in the worktree and "
+            f"follow them in full. Verify task {task_id} ({short}) of "
+            f"openspec/changes/{change} against its OpenSpec artifacts and the working "
+            "diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL "
+            "evidence with file:line.\n\nEnd with [STATUS] done for PASS or "
+            "[STATUS] changes-requested for FAIL as the final line."
+        )
+    return (
+        "Continue the work assigned to this task card. Read factory/AGENTS.md in the "
+        "worktree, follow the column's role contract and end with the required [STATUS] "
+        "line as the final line."
+    )
+
+
+def move_task_done(
+    client: KangenticClient,
+    display_id: int | str,
+    workflow_title: str | None = None,
+) -> tuple[bool, str]:
+    """Ask Kangentic to move a task to Done.
+
+    Kangentic only lets the owner move a workflow task to Done in the app, and
+    pausing/resuming the workflow does not unlock a move (Resume also spawns
+    sessions in columns that have no auto-spawn). Treat that refusal as a
+    normal outcome: the caller has already committed and merged the work, so
+    the owner only needs to drag the card to Done.
+    """
+    try:
+        message = client.call(
+            "kangentic_move_task", {"taskId": str(display_id), "column": "Done"}
+        )
+        return True, message or f"Moved #{display_id} to Done."
+    except McpError as exc:
+        text = str(exc)
+        lowered = text.lower()
+        if (
+            "locked while" in lowered
+            or "which is paused" in lowered
+            or "only the user" in lowered
+            or "running work" in lowered
+        ):
+            return False, (
+                f"Task #{display_id} was left in Ready to Merge: {text.strip()} "
+                "Kangentic requires the owner to drag the card to Done in the app."
+            )
+        raise
+
+
+def merge_worktree_task(
+    root: Path,
+    display_id: int | str,
+    task_title: str = "",
+    *,
+    branch: str | None = None,
+) -> tuple[bool, bool]:
+    """Commit and merge a task worktree branch. Returns (merged, had_worktree)."""
+    worktree = root / ".kangentic" / "worktrees" / str(display_id)
+    if not worktree.exists():
+        return False, False
+    dirty = run_cmd(["git", "status", "--porcelain"], cwd=worktree).stdout.strip()
+    if dirty:
+        run_cmd(["git", "add", "-A"], cwd=worktree)
+        message = f"Task #{display_id}: {task_title}".rstrip(": ")
+        run_cmd(["git", "commit", "-m", message], cwd=worktree)
+    task_branch = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=worktree).stdout.strip()
+    base_branch = branch or default_integration_branch(root)
+    ahead = int(
+        run_cmd(
+            ["git", "rev-list", "--count", f"{base_branch}..{task_branch}"],
+            cwd=worktree,
+        ).stdout.strip()
+        or "0"
+    )
+    if ahead == 0:
+        return False, True
+    if git_worktree_dirty(root):
+        raise FactoryError(
+            f"repository root {root} has uncommitted tracked changes; commit or stash them "
+            f"before merging task #{display_id}"
+        )
+    current = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root).stdout.strip()
+    if current != base_branch:
+        run_cmd(["git", "switch", base_branch], cwd=root)
+    merge_message = f"Merge task #{display_id}" + (f": {task_title}" if task_title else "")
+    merge_result = run_cmd(
+        ["git", "merge", "--no-ff", task_branch, "-m", merge_message],
+        cwd=root,
+        check=False,
+    )
+    if merge_result.returncode != 0:
+        run_cmd(["git", "merge", "--abort"], cwd=root, check=False)
+        detail = (merge_result.stderr or merge_result.stdout or "").strip()
+        raise FactoryError(
+            f"merge conflict for task #{display_id} ({task_branch} into {base_branch}); "
+            f"resolve it manually and run factory merge-task {display_id}: {detail}"
+        )
+    return True, True
+
+
+def merge_and_finish_task(
+    root: Path,
+    client: KangenticClient,
+    display_id: int,
+    task_title: str,
+    *,
+    workflow_title: str | None = None,
+    branch: str | None = None,
+    move: bool = True,
+) -> dict[str, Any]:
+    merged, had_worktree = merge_worktree_task(
+        root, display_id, task_title, branch=branch
+    )
+    moved = False
+    message = ""
+    if move:
+        moved, message = move_task_done(client, display_id, workflow_title)
+    return {
+        "task": display_id,
+        "had_worktree": had_worktree,
+        "merged": merged,
+        "moved_to_done": moved,
+        "message": message,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Commands: lint, start, watch, merge-task, finish, doctor
+# ---------------------------------------------------------------------------
+
+
+def cmd_lint(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    paths: list[Path] = []
+    if args.all or not args.change:
+        changes_dir = root / "openspec" / "changes"
+        if not changes_dir.exists():
+            raise FactoryError(f"openspec changes directory not found: {changes_dir}")
+        paths = sorted(
+            path
+            for path in changes_dir.iterdir()
+            if path.is_dir() and path.name != "archive" and (path / "tasks.md").exists()
+        )
+        if not paths and not args.all:
+            raise FactoryError(f"no active changes found under {changes_dir}")
+    else:
+        target = Path(args.change)
+        if target.exists() and target.is_file():
+            paths = [target]
+        elif target.exists() and target.is_dir():
+            paths = [target / "tasks.md"]
+        else:
+            paths = [root / "openspec" / "changes" / args.change / "tasks.md"]
+    exit_code = 0
+    for path in paths:
+        result = lint_tasks.lint_file(path)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "ok": result.ok,
+                        "path": str(result.path),
+                        "errors": result.errors,
+                        "warnings": result.warnings,
+                        "tasks": [
+                            {
+                                "id": task.id,
+                                "title": task.title,
+                                "checked": task.checked,
+                                "files": task.files,
+                                "depends_on": task.depends_on,
+                            }
+                            for task in result.tasks
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(lint_tasks.format_result(result))
+        if not result.ok:
+            exit_code = 1
+    if not paths:
+        print("No active OpenSpec changes with tasks.md found.")
+    return exit_code
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    plan = build_workflow_plan(root, args.change, title=args.title)
+    if args.dry_run:
+        print(json.dumps(plan, indent=2))
+        return 0
+    client = KangenticClient(root)
+    saved = client.call("kangentic_save_workflow", plan)
+    print(saved.strip())
+    if args.no_start:
+        print(
+            f"Saved draft workflow '{plan['title']}' "
+            f"({len(plan['tasks'])} tasks, {len(plan['links'])} links). "
+            "Review it in Workflows or start later from the canvas."
+        )
+        return 0
+    started = client.call("kangentic_start_workflow", {"workflow": plan["title"]})
+    print(started.strip())
+    return 0
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    client = KangenticClient(root)
+    workflow_title = args.workflow or workflow_title_for_change(args.change)
+    interval = max(1.0, float(args.interval))
+    nudge_after = max(0.0, float(args.nudge_after))
+    stuck_since: dict[int, float] = {}
+    nudged_at: dict[int, float] = {}
+    merged_tasks: set[int] = set()
+    last_lines: list[str] = []
+    branch = args.branch or default_integration_branch(root)
+
+    try:
+        while True:
+            text = client.call("kangentic_get_workflow", {"workflow": workflow_title})
+            info = parse_workflow_get(text)
+            lines = [
+                f"#{task.id} [{task.column}] {task.title}"
+                for task in info.tasks
+            ]
+            header = f"Workflow '{info.title or workflow_title}': {info.state or 'unknown'}"
+            if info.done:
+                header += f" ({info.done})"
+            if args.once or lines != last_lines or header:
+                if args.once or lines != last_lines:
+                    print(header)
+                    for line in lines:
+                        print(f"  {line}")
+                    sys.stdout.flush()
+            last_lines = lines
+            if args.once:
+                return 0
+            if "complete" in info.state or "done" in info.state:
+                print(f"Workflow '{info.title or workflow_title}' is complete.")
+                return 0
+
+            changed = False
+            if args.auto_merge:
+                for task in info.tasks:
+                    if task.column != "Ready to Merge" or task.id in merged_tasks:
+                        continue
+                    result = merge_and_finish_task(
+                        root,
+                        client,
+                        task.id,
+                        task.short_title,
+                        workflow_title=info.title or workflow_title,
+                        branch=branch,
+                        move=True,
+                    )
+                    merged_tasks.add(task.id)
+                    state = "merged" if result["merged"] else "no changes to merge"
+                    if result["moved_to_done"]:
+                        print(f"Task #{task.id}: {state}; moved to Done.")
+                    else:
+                        print(
+                            f"Task #{task.id}: {state}; card remains in Ready to Merge — "
+                            "drag it to Done in Kangentic to unblock dependents."
+                        )
+                        if result["message"]:
+                            print(f"  {result['message'].strip()}")
+                    sys.stdout.flush()
+                    changed = True
+            if changed:
+                continue
+
+            if not args.no_nudge:
+                now = time.time()
+                for task in info.tasks:
+                    if task.column not in {"Executing", "Verify"}:
+                        stuck_since.pop(task.id, None)
+                        continue
+                    try:
+                        sessions_text = client.call(
+                            "kangentic_list_sessions", {"taskId": str(task.id)}
+                        )
+                    except McpError:
+                        continue
+                    status, calls = session_latest_status(sessions_text)
+                    if status == "running" and calls == 0:
+                        first = stuck_since.setdefault(task.id, now)
+                        last_nudge = nudged_at.get(task.id, 0.0)
+                        if now - first >= nudge_after and now - last_nudge >= max(300.0, nudge_after * 2):
+                            prompt = nudge_prompt(args.change, task)
+                            try:
+                                client.call(
+                                    "kangentic_send_session_message",
+                                    {"taskId": str(task.id), "message": prompt},
+                                )
+                                print(
+                                    f"Nudged #{task.id} ([{task.column}]) because its fresh "
+                                    f"session had no tool calls for {int(now - first)}s."
+                                )
+                                sys.stdout.flush()
+                            except McpError as exc:
+                                print(
+                                    f"warning: could not nudge task #{task.id}: {exc}",
+                                    file=sys.stderr,
+                                )
+                            nudged_at[task.id] = now
+                    else:
+                        stuck_since.pop(task.id, None)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("\nStopped watching. Workflow is still running.")
+        return 130
+
+
+def cmd_merge_task(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    if not str(args.task_id).isdigit():
+        raise FactoryError("merge-task expects a numeric task display id (for example 4)")
+    display_id = int(args.task_id)
+    client: KangenticClient | None = None
+    if not args.no_move:
+        client = KangenticClient(root)
+    workflow = getattr(args, "workflow", None)
+    if not args.no_move and not workflow:
+        workflow = active_workflow_title(client) if client else None
+    if args.no_move:
+        merged, had_worktree = merge_worktree_task(
+            root, display_id, args.title or "", branch=args.branch
+        )
+        print(
+            f"Task #{display_id}: {'merged' if merged else ('worktree clean, nothing to merge' if had_worktree else 'no worktree found')}"
+        )
+        return 0
+    result = merge_and_finish_task(
+        root,
+        client,
+        display_id,
+        args.title or "",
+        workflow_title=workflow,
+        branch=args.branch,
+        move=True,
+    )
+    state = (
+        "merged"
+        if result["merged"]
+        else ("worktree clean, nothing to merge" if result["had_worktree"] else "no worktree found")
+    )
+    if result["moved_to_done"]:
+        print(f"Task #{display_id}: {state}; moved to Done.")
+    else:
+        print(
+            f"Task #{display_id}: {state}; card remains in Ready to Merge — "
+            "drag it to Done in Kangentic."
+        )
+    if result["message"]:
+        print(result["message"].strip())
+    return 0
+
+
+def cmd_finish(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    change = args.change
+    tasks_path = root / "openspec" / "changes" / change / "tasks.md"
+    if not tasks_path.exists():
+        archived = root / "openspec" / "changes" / "archive"
+        matches = sorted(archived.glob(f"*-{change}")) if archived.exists() else []
+        if matches:
+            raise FactoryError(
+                f"change '{change}' is already archived at {matches[-1]}; nothing to finish"
+            )
+        raise FactoryError(f"active change '{change}' not found at {tasks_path}")
+
+    original = tasks_path.read_text(encoding="utf-8")
+    ticked_text, ticked_count = re.subn(r"(?m)^(-\s+)\[ \](\s+)", r"\1[x]\2", original)
+    if ticked_count == 0 and "[x]" not in original.lower():
+        raise FactoryError(f"no open checkboxes found in {tasks_path}")
+    tasks_path.write_text(ticked_text, encoding="utf-8")
+    print(f"Ticked {ticked_count} task checkbox(es) in {tasks_path.relative_to(root)}")
+
+    try:
+        validate = run_cmd(
+            ["openspec", "validate", change, "--strict"], cwd=root, check=False
+        )
+        if validate.returncode != 0:
+            raise FactoryError(
+                "openspec validate failed:\n" + (validate.stderr or validate.stdout).strip()
+            )
+        print(validate.stdout.strip())
+        archive = run_cmd(
+            ["openspec", "archive", change, "--yes"], cwd=root, check=False
+        )
+        if archive.returncode != 0:
+            raise FactoryError(
+                "openspec archive failed:\n" + (archive.stderr or archive.stdout).strip()
+            )
+        print(archive.stdout.strip())
+    except Exception:
+        tasks_path.write_text(original, encoding="utf-8")
+        raise
+
+    if args.no_commit:
+        print("Archive changes left uncommitted (--no-commit).")
+        return 0
+    run_cmd(["git", "add", "-A", "openspec/changes", "openspec/specs"], cwd=root)
+    staged = run_cmd(["git", "diff", "--cached", "--quiet"], cwd=root, check=False)
+    if staged.returncode == 0:
+        print("No archive changes staged for commit.")
+        return 0
+    message = args.message or f"Archive {change}"
+    run_cmd(
+        ["git", "commit", "-m", message, "--", "openspec/changes", "openspec/specs"],
+        cwd=root,
+    )
+    commit = run_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=root).stdout.strip()
+    print(f"Committed archive as {commit}: {message}")
+    return 0
+
+
+def _doctor_line(results: list[tuple[str, str]], level: str, message: str) -> None:
+    results.append((level, message))
+    print(f"[{level}] {message}")
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    results: list[tuple[str, str]] = []
+    print(f"AI Factory doctor for {root}")
+
+    required_files = [
+        "factory/AGENTS.md",
+        "factory/board.recipe.json",
+        "factory/workflow-brief.md",
+        "factory/setup.md",
+        "factory/bin/factory",
+        "factory/scripts/lint_tasks.py",
+        "openspec/config.yaml",
+        "openspec/schemas/intent-driven/schema.yaml",
+        ".agents/agents/architect.md",
+        ".agents/agents/developer.md",
+        ".agents/agents/reviewer.md",
+        ".opencode/agents/architect.md",
+        ".opencode/agents/developer.md",
+        ".opencode/agents/reviewer.md",
+        ".factory/lock.json",
+    ]
+    missing = [rel for rel in required_files if not (root / rel).exists()]
+    if missing:
+        _doctor_line(results, "FAIL", "missing required files: " + ", ".join(missing))
+    else:
+        _doctor_line(results, "PASS", f"overlay files present ({len(required_files)} checked)")
+    agents_md = root / "AGENTS.md"
+    if agents_md.exists() and "factory/AGENTS.md" in agents_md.read_text(encoding="utf-8"):
+        _doctor_line(results, "PASS", "AGENTS.md points to factory/AGENTS.md")
+    else:
+        _doctor_line(results, "WARN", "AGENTS.md does not mention factory/AGENTS.md")
+
+    for command in ("git", "openspec"):
+        path = shutil.which(command)
+        if path:
+            _doctor_line(results, "PASS", f"{command} found at {path}")
+        else:
+            _doctor_line(results, "FAIL", f"{command} not found on PATH")
+
+    recipe_path = root / "factory" / "board.recipe.json"
+    if recipe_path.exists():
+        try:
+            recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
+            columns = recipe.get("columns") or []
+            expected = {
+                "To Do",
+                "Architect",
+                "Spec Review",
+                "Plan Approval",
+                "Executing",
+                "Verify",
+                "Ready to Merge",
+                "Archive",
+                "Done",
+            }
+            actual = {column.get("name") for column in columns if isinstance(column, dict)}
+            if expected <= actual:
+                _doctor_line(results, "PASS", "board recipe has the nine factory columns")
+            else:
+                _doctor_line(
+                    results,
+                    "FAIL",
+                    "board recipe is missing columns: " + ", ".join(sorted(expected - actual)),
+                )
+            auto_columns = {
+                column.get("name")
+                for column in columns
+                if isinstance(column, dict) and column.get("autoSpawn")
+            }
+            expected_auto = {"Architect", "Spec Review", "Executing", "Verify"}
+            if auto_columns == expected_auto:
+                _doctor_line(results, "PASS", "autoSpawn is limited to Architect/Spec Review/Executing/Verify")
+            else:
+                _doctor_line(
+                    results,
+                    "WARN",
+                    f"autoSpawn columns are {sorted(auto_columns)}; expected {sorted(expected_auto)}",
+                )
+            for column in columns:
+                if not isinstance(column, dict):
+                    continue
+                model = column.get("modelOverride")
+                if isinstance(model, str) and model.startswith("opencode-go/"):
+                    _doctor_line(
+                        results,
+                        "WARN",
+                        f"column {column.get('name')} uses direct model '{model}'; "
+                        "use a headroom-opencode-go/* id after verifying it in an OpenCode session",
+                    )
+        except json.JSONDecodeError as exc:
+            _doctor_line(results, "FAIL", f"invalid board recipe JSON: {exc}")
+
+    active_dir = root / "openspec" / "changes"
+    if active_dir.exists():
+        active_changes = sorted(
+            path
+            for path in active_dir.iterdir()
+            if path.is_dir() and path.name != "archive" and (path / "tasks.md").exists()
+        )
+        if not active_changes:
+            _doctor_line(results, "PASS", "no active changes to lint")
+        for change_dir in active_changes:
+            result = lint_tasks.lint_file(change_dir / "tasks.md")
+            if result.ok:
+                _doctor_line(
+                    results,
+                    "PASS",
+                    f"tasks.md valid for {change_dir.name} ({len(result.tasks)} tasks)",
+                )
+            else:
+                _doctor_line(results, "FAIL", lint_tasks.format_result(result))
+
+    lock_path = root / ".factory" / "lock.json"
+    if lock_path.exists():
+        try:
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            upstream = (lock.get("intentDrivenTemplate") or {}).get("commit")
+            tested = (lock.get("kangentic") or {}).get("testedVersion")
+            factory_version = (lock.get("factory") or {}).get("version")
+            _doctor_line(
+                results,
+                "PASS",
+                f"lockfile: factory {factory_version}, Kangentic tested {tested}, upstream {str(upstream)[:12]}",
+            )
+        except json.JSONDecodeError as exc:
+            _doctor_line(results, "FAIL", f"invalid .factory/lock.json: {exc}")
+
+    macOS_config = (
+        Path.home() / "Library" / "Application Support" / "Kangentic" / "config.json"
+    )
+    if macOS_config.exists():
+        try:
+            config = json.loads(macOS_config.read_text(encoding="utf-8"))
+            workflows = config.get("workflows") or {}
+            automation = config.get("automation") or {}
+            if workflows.get("agent") and workflows.get("model"):
+                _doctor_line(
+                    results,
+                    "PASS",
+                    f"global Workflow agent: {workflows.get('agent')} / {workflows.get('model')}",
+                )
+            else:
+                _doctor_line(results, "WARN", "global Workflow agent is not configured in Kangentic Settings")
+            if automation.get("agent") and automation.get("model"):
+                _doctor_line(
+                    results,
+                    "PASS",
+                    f"global Automation agent: {automation.get('agent')} / {automation.get('model')}",
+                )
+            else:
+                _doctor_line(results, "WARN", "global Automation agent is not configured in Kangentic Settings")
+            for label, settings in (("workflows", workflows), ("automation", automation)):
+                model = str(settings.get("model") or "")
+                if model.startswith("opencode-go/"):
+                    _doctor_line(
+                        results,
+                        "WARN",
+                        f"global {label} model uses direct id '{model}'; prefer verified headroom-opencode-go/* ids",
+                    )
+        except json.JSONDecodeError as exc:
+            _doctor_line(results, "WARN", f"cannot read Kangentic global config: {exc}")
+    else:
+        _doctor_line(results, "WARN", f"Kangentic global config not found at {macOS_config}")
+
+    project_mcp = root / ".kangentic" / "mcp-config.json"
+    if not project_mcp.exists():
+        _doctor_line(
+            results,
+            "WARN",
+            "Kangentic project MCP config missing (.kangentic/mcp-config.json); open this project in Kangentic once",
+        )
+    else:
+        try:
+            client = KangenticClient(root, timeout=5.0)
+            tools = {tool.get("name") for tool in client.tools_list()}
+            needed = {
+                "kangentic_save_workflow",
+                "kangentic_start_workflow",
+                "kangentic_get_workflow",
+                "kangentic_list_sessions",
+                "kangentic_send_session_message",
+                "kangentic_move_task",
+            }
+            missing_tools = sorted(needed - tools)
+            if missing_tools:
+                _doctor_line(
+                    results, "WARN", "Kangentic MCP missing workflow tools: " + ", ".join(missing_tools)
+                )
+            else:
+                _doctor_line(results, "PASS", "Kangentic MCP reachable with workflow/automation tools")
+            try:
+                client.call("kangentic_list_workflows")
+            except McpError as exc:
+                _doctor_line(results, "WARN", f"Kangentic MCP workflow query failed: {exc}")
+        except McpError as exc:
+            _doctor_line(results, "WARN", f"Kangentic MCP not reachable: {exc}")
+
+    failures = sum(1 for level, _ in results if level == "FAIL")
+    warnings = sum(1 for level, _ in results if level == "WARN")
+    passes = sum(1 for level, _ in results if level == "PASS")
+    print(f"Summary: {passes} passed, {warnings} warning(s), {failures} failure(s)")
+    return 1 if failures else 0
+
+
+# ---------------------------------------------------------------------------
+# Commands: template init / sync
+# ---------------------------------------------------------------------------
+
+DEFAULT_MANIFEST: dict[str, list[str]] = {
+    "factory": [
+        "factory/**",
+        ".agents/agents/architect.md",
+        ".agents/agents/developer.md",
+        ".agents/agents/reviewer.md",
+        ".opencode/agents/architect.md",
+        ".opencode/agents/developer.md",
+        ".opencode/agents/reviewer.md",
+    ],
+    "shared": ["AGENTS.md", "openspec/config.yaml", "opencode.json"],
+    "upstream": [
+        ".agents/skills/**",
+        ".agents/agents/adversarial-author.md",
+        ".agents/agents/adversarial-reviewer.md",
+        ".agents/agents/senior-dev.md",
+        ".agents/agents/senior-qa.md",
+        ".opencode/agents/adversarial-author.md",
+        ".opencode/agents/adversarial-reviewer.md",
+        ".opencode/agents/senior-dev.md",
+        ".opencode/agents/senior-qa.md",
+        "openspec/schemas/**",
+    ],
+    "project": [
+        ".factory/**",
+        "adr/**",
+        "openspec/changes/**",
+        "openspec/specs/**",
+        "kangentic.json",
+    ],
+}
+
+
+def load_manifest(template_root: Path, explicit: str | None = None) -> dict[str, list[str]]:
+    candidates = []
+    if explicit:
+        candidates.append(Path(explicit).expanduser())
+    env_manifest = os.environ.get("FACTORY_OWNERSHIP_MANIFEST")
+    if env_manifest:
+        candidates.append(Path(env_manifest).expanduser())
+    candidates.extend(
+        [
+            template_root.parent / "ownership.json",
+            template_root / "ownership.json",
+        ]
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    manifest = data.get("ownership", data)
+                    return {
+                        str(key): [str(pattern) for pattern in patterns]
+                        for key, patterns in manifest.items()
+                        if isinstance(patterns, list)
+                    }
+            except (OSError, json.JSONDecodeError) as exc:
+                raise FactoryError(f"cannot read ownership manifest {candidate}: {exc}") from exc
+    return DEFAULT_MANIFEST
+
+
+def classify_path(rel: str, manifest: dict[str, list[str]]) -> str:
+    for category in ("factory", "project", "shared", "upstream"):
+        for pattern in manifest.get(category, []):
+            if fnmatch.fnmatch(rel, pattern):
+                return category
+    return "project"
+
+
+def template_source_root(args: argparse.Namespace) -> Path:
+    value = getattr(args, "template", None) or os.environ.get("FACTORY_TEMPLATE_ROOT")
+    if value:
+        return Path(value).expanduser().resolve()
+    raise FactoryError(
+        "template root not set; pass --template PATH or set FACTORY_TEMPLATE_ROOT "
+        "(the workspace bin/factory wrapper sets it automatically)"
+    )
+
+
+def iter_template_files(template_root: Path) -> list[Path]:
+    if not template_root.exists():
+        raise FactoryError(f"template directory not found: {template_root}")
+    files = [
+        path
+        for path in template_root.rglob("*")
+        if path.is_file()
+        and path.name != ".DS_Store"
+        and "__pycache__" not in path.parts
+        and not path.name.endswith(".pyc")
+    ]
+    return sorted(files, key=lambda path: path.relative_to(template_root).as_posix())
+
+
+def _copy_preserving_mode(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        # copy2 overwrites content and metadata on a regular file
+        shutil.copy2(source, target)
+    else:
+        shutil.copy2(source, target)
+
+
+def _write_baseline(target_root: Path, rel: str, content: bytes) -> None:
+    baseline = target_root / ".factory" / "baseline" / rel
+    baseline.parent.mkdir(parents=True, exist_ok=True)
+    if baseline.exists():
+        os.chmod(baseline, 0o644)
+    baseline.write_bytes(content)
+
+
+def _ensure_factory_gitignore(target_root: Path) -> None:
+    gi = target_root / ".factory" / ".gitignore"
+    gi.parent.mkdir(parents=True, exist_ok=True)
+    if not gi.exists():
+        gi.write_text("baseline/\n", encoding="utf-8")
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve()
+    template_root = template_source_root(args)
+    manifest = load_manifest(template_root, getattr(args, "manifest", None))
+    if not template_root.exists():
+        raise FactoryError(f"template directory not found: {template_root}")
+    target.mkdir(parents=True, exist_ok=True)
+    created: list[str] = []
+    kept: list[str] = []
+    overwritten: list[str] = []
+    for source in iter_template_files(template_root):
+        rel = source.relative_to(template_root).as_posix()
+        category = classify_path(rel, manifest)
+        dest = target / rel
+        if not dest.exists():
+            _copy_preserving_mode(source, dest)
+            created.append(rel)
+        elif category == "factory" and args.force:
+            _copy_preserving_mode(source, dest)
+            overwritten.append(rel)
+        else:
+            kept.append(rel)
+        if category in {"shared", "upstream"}:
+            if args.force or not (target / ".factory" / "baseline" / rel).exists() or rel in created:
+                _write_baseline(target, rel, source.read_bytes())
+    _ensure_factory_gitignore(target)
+    recipe = target / "factory" / "board.recipe.json"
+    kangentic = target / "kangentic.json"
+    if not kangentic.exists() and recipe.exists():
+        _copy_preserving_mode(recipe, kangentic)
+        print("Created kangentic.json from factory/board.recipe.json (project-owned after init).")
+    print(f"Template: {template_root}")
+    print(f"Target:   {target}")
+    print(f"Created {len(created)} file(s), overwritten {len(overwritten)}, kept {len(kept)} existing.")
+    if kept:
+        print("Kept existing files (not overwritten):")
+        for rel in kept[:20]:
+            print(f"  - {rel}")
+        if len(kept) > 20:
+            print(f"  ... and {len(kept) - 20} more")
+    if overwritten:
+        print("Overwritten factory files:")
+        for rel in overwritten:
+            print(f"  - {rel}")
+    print(
+        "Next: edit AGENTS.md / openspec/config.yaml / opencode.json placeholders for the project, "
+        "then run `factory doctor`."
+    )
+    return 0
+
+
+def _three_way_merge(target: Path, baseline: Path, new_template: Path) -> tuple[bool, bytes]:
+    """Return (clean, merged_or_conflict_preview)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        local_file = tmp_dir / "local"
+        base_file = tmp_dir / "base"
+        new_file = tmp_dir / "new"
+        local_file.write_bytes(target.read_bytes())
+        base_file.write_bytes(baseline.read_bytes())
+        new_file.write_bytes(new_template.read_bytes())
+        result = subprocess.run(
+            ["git", "merge-file", "-p", str(local_file), str(base_file), str(new_file)],
+            text=False,
+            capture_output=True,
+        )
+        if result.returncode == 0:
+            return True, result.stdout
+        return False, result.stdout
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    target = Path(args.target).expanduser().resolve() if args.target else resolve_root(args)
+    template_root = template_source_root(args)
+    manifest = load_manifest(template_root, getattr(args, "manifest", None))
+    if not template_root.exists():
+        raise FactoryError(f"template directory not found: {template_root}")
+    if target == template_root or target == template_root.parent:
+        raise FactoryError("refusing to sync the template into itself; pass the target repository")
+    created: list[str] = []
+    updated: list[str] = []
+    merged_files: list[str] = []
+    unchanged = 0
+    conflicts: list[str] = []
+
+    for source in iter_template_files(template_root):
+        rel = source.relative_to(template_root).as_posix()
+        category = classify_path(rel, manifest)
+        dest = target / rel
+        if category == "project":
+            continue
+        new_bytes = source.read_bytes()
+        if category == "factory":
+            if not dest.exists():
+                if not args.check:
+                    _copy_preserving_mode(source, dest)
+                created.append(rel)
+                continue
+            old_bytes = dest.read_bytes()
+            if old_bytes == new_bytes:
+                unchanged += 1
+                continue
+            if args.check:
+                updated.append(rel)
+            else:
+                _copy_preserving_mode(source, dest)
+                updated.append(rel)
+            continue
+
+        # upstream-owned or shared-patched
+        baseline = target / ".factory" / "baseline" / rel
+        if not dest.exists():
+            if not args.check:
+                _copy_preserving_mode(source, dest)
+                _write_baseline(target, rel, new_bytes)
+            created.append(rel)
+            continue
+        local_bytes = dest.read_bytes()
+        if local_bytes == new_bytes:
+            if not args.check:
+                _write_baseline(target, rel, new_bytes)
+            unchanged += 1
+            continue
+        if not baseline.exists():
+            conflicts.append(f"{rel} (no baseline; local file kept; new template at {rel}.factory-new)")
+            if not args.check:
+                (target / f"{rel}.factory-new").write_bytes(new_bytes)
+            continue
+        base_bytes = baseline.read_bytes()
+        if base_bytes == new_bytes:
+            # The template did not change this file; keep the local copy.
+            unchanged += 1
+            continue
+        if local_bytes == base_bytes:
+            if args.check:
+                updated.append(rel)
+            else:
+                _copy_preserving_mode(source, dest)
+                _write_baseline(target, rel, new_bytes)
+                updated.append(rel)
+            continue
+        clean, payload = _three_way_merge(dest, baseline, source)
+        if clean:
+            if args.check:
+                merged_files.append(rel)
+            else:
+                dest.write_bytes(payload)
+                _write_baseline(target, rel, new_bytes)
+                merged_files.append(rel)
+        else:
+            conflicts.append(f"{rel} (3-way merge conflict; local file kept; new template at {rel}.factory-new)")
+            if not args.check:
+                (target / f"{rel}.factory-new").write_bytes(new_bytes)
+
+    # Update factory version / tested Kangentic version in the lockfile while
+    # preserving the project's upstream template commit.
+    if not args.check:
+        lock_target = target / ".factory" / "lock.json"
+        lock_template = template_root / ".factory" / "lock.json"
+        if lock_target.exists() and lock_template.exists():
+            try:
+                target_lock = json.loads(lock_target.read_text(encoding="utf-8"))
+                template_lock = json.loads(lock_template.read_text(encoding="utf-8"))
+                if isinstance(target_lock.get("factory"), dict) and isinstance(
+                    template_lock.get("factory"), dict
+                ):
+                    target_lock["factory"].update(template_lock["factory"])
+                if isinstance(target_lock.get("kangentic"), dict) and isinstance(
+                    template_lock.get("kangentic"), dict
+                ):
+                    target_lock["kangentic"].update(template_lock["kangentic"])
+                lock_target.write_text(
+                    json.dumps(target_lock, indent=2) + "\n", encoding="utf-8"
+                )
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    verb = "Would create" if args.check else "Created"
+    print(f"Template: {template_root}")
+    print(f"Target:   {target}")
+    print(f"{verb} {len(created)}, updated {len(updated)}, merged {len(merged_files)}, unchanged {unchanged}.")
+    for label, items in (
+        ("created", created),
+        ("updated", updated),
+        ("merged", merged_files),
+        ("conflicts", conflicts),
+    ):
+        if items:
+            print(f"{label.capitalize()}:")
+            for rel in items:
+                print(f"  - {rel}")
+    if conflicts:
+        print("Resolve conflicts manually, then rerun factory sync.", file=sys.stderr)
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# CLI wiring
+# ---------------------------------------------------------------------------
+
+
+def add_root(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--root",
+        default=argparse.SUPPRESS,
+        help="Repository root (defaults to the repo containing factory/bin/factory)",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="factory",
+        description="AI Factory command-line helper for OpenSpec + Kangentic + OpenCode roles",
+    )
+    parser.add_argument(
+        "--root",
+        help="Repository root (defaults to the repo containing factory/bin/factory)",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    lint_parser = subparsers.add_parser("lint", help="Lint tasks.md metadata and dependencies")
+    add_root(lint_parser)
+    lint_parser.add_argument("change", nargs="?", help="Active change name, directory, or tasks.md path")
+    lint_parser.add_argument("--all", action="store_true", help="Lint every active change")
+    lint_parser.add_argument("--json", action="store_true", help="Print JSON")
+    lint_parser.set_defaults(func=cmd_lint)
+
+    start_parser = subparsers.add_parser(
+        "start", help="Create and start a Kangentic workflow deterministically from tasks.md"
+    )
+    add_root(start_parser)
+    start_parser.add_argument("change", help="Active OpenSpec change name")
+    start_parser.add_argument("--title", help="Workflow title override (default: Implement <change>)")
+    start_parser.add_argument("--dry-run", action="store_true", help="Print the workflow payload only")
+    start_parser.add_argument(
+        "--no-start", action="store_true", help="Save the draft workflow without starting it"
+    )
+    start_parser.set_defaults(func=cmd_start)
+
+    watch_parser = subparsers.add_parser(
+        "watch", help="Monitor a workflow, nudge stuck sessions, optionally auto-merge task cards"
+    )
+    add_root(watch_parser)
+    watch_parser.add_argument("change", help="Active OpenSpec change name")
+    watch_parser.add_argument("--workflow", help="Workflow title (default: Implement <change>)")
+    watch_parser.add_argument("--interval", type=float, default=15.0, help="Polling interval in seconds")
+    watch_parser.add_argument(
+        "--nudge-after", type=float, default=45.0,
+        help="Seconds an Executing/Verify session with zero tool calls waits before a nudge",
+    )
+    watch_parser.add_argument(
+        "--auto-merge", action="store_true",
+        help="Commit and merge Ready to Merge task worktrees into the integration branch and move cards to Done",
+    )
+    watch_parser.add_argument("--branch", help="Integration branch override (default from kangentic.json)")
+    watch_parser.add_argument("--no-nudge", action="store_true", help="Do not nudge stuck sessions")
+    watch_parser.add_argument("--once", action="store_true", help="Print workflow status once and exit")
+    watch_parser.set_defaults(func=cmd_watch)
+
+    merge_parser = subparsers.add_parser(
+        "merge-task", help="Commit and merge one task worktree, then move its card to Done"
+    )
+    add_root(merge_parser)
+    merge_parser.add_argument("task_id", help="Numeric task display id (for example 4)")
+    merge_parser.add_argument("--title", help="Task title for the commit message")
+    merge_parser.add_argument("--branch", help="Integration branch override")
+    merge_parser.add_argument("--workflow", help="Workflow title if it needs pausing to move the card")
+    merge_parser.add_argument("--no-move", action="store_true", help="Merge only; do not move the card")
+    merge_parser.set_defaults(func=cmd_merge_task)
+
+    finish_parser = subparsers.add_parser(
+        "finish", help="Tick tasks.md, validate, archive and commit the completed change"
+    )
+    add_root(finish_parser)
+    finish_parser.add_argument("change", help="Active OpenSpec change name")
+    finish_parser.add_argument("--no-commit", action="store_true", help="Leave archive changes uncommitted")
+    finish_parser.add_argument("--message", help="Archive commit message override")
+    finish_parser.set_defaults(func=cmd_finish)
+
+    doctor_parser = subparsers.add_parser("doctor", help="Check overlay, tasks, Kangentic config and MCP")
+    add_root(doctor_parser)
+    doctor_parser.set_defaults(func=cmd_doctor)
+
+    init_parser = subparsers.add_parser("init", help="Apply the factory template overlay into a repository")
+    init_parser.add_argument("target", help="Target repository directory")
+    init_parser.add_argument("--template", help="Template root (default env FACTORY_TEMPLATE_ROOT)")
+    init_parser.add_argument("--manifest", help="Ownership manifest path")
+    init_parser.add_argument("--force", action="store_true", help="Overwrite existing factory-owned files")
+    init_parser.set_defaults(func=cmd_init)
+
+    sync_parser = subparsers.add_parser("sync", help="Sync factory/upstream files from a template into a repository")
+    sync_parser.add_argument("target", nargs="?", help="Target repository (defaults to repo root)")
+    sync_parser.add_argument("--template", help="Template root")
+    sync_parser.add_argument("--manifest", help="Ownership manifest path")
+    sync_parser.add_argument("--check", action="store_true", help="Report changes without writing")
+    add_root(sync_parser)
+    sync_parser.set_defaults(func=cmd_sync)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args) or 0)
+    except FactoryError as exc:
+        print(f"factory: {exc}", file=sys.stderr)
+        return 1
+    except FileNotFoundError as exc:
+        print(f"factory: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

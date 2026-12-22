@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "ownership": {
+    "factory": [
+      "factory/**",
+      ".agents/agents/architect.md",
+      ".agents/agents/developer.md",
+      ".agents/agents/reviewer.md",
+      ".opencode/agents/architect.md",
+      ".opencode/agents/developer.md",
+      ".opencode/agents/reviewer.md"
+    ],
+    "shared": [
+      "AGENTS.md",
+      "openspec/config.yaml",
+      "opencode.json"
+    ],
+    "upstream": [
+      ".agents/skills/**",
+      ".agents/agents/adversarial-author.md",
+      ".agents/agents/adversarial-reviewer.md",
+      ".agents/agents/senior-dev.md",
+      ".agents/agents/senior-qa.md",
+      ".opencode/agents/adversarial-author.md",
+      ".opencode/agents/adversarial-reviewer.md",
+      ".opencode/agents/senior-dev.md",
+      ".opencode/agents/senior-qa.md",
+      "openspec/schemas/**"
+    ],
+    "project": [
+      ".factory/**",
+      "adr/**",
+      "openspec/changes/**",
+      "openspec/specs/**",
+      "kangentic.json"
+    ]
+  }
+}
