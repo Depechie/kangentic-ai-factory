@@ -2,7 +2,9 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.2`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`). Design overviews live in `index.html` and `diagrams/`. Hosted setup guide: https://depechie.github.io/kangentic-ai-factory/setup.html
+Status: template overlay and automation CLI prepared (factory `0.2.2`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+
+**Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
 ## What is in the template
 
