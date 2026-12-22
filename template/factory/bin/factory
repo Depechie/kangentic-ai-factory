@@ -989,7 +989,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                     f"global Workflow agent: {workflows.get('agent')} / {workflows.get('model')}",
                 )
             else:
-                _doctor_line(results, "WARN", "global Workflow agent is not configured in Kangentic Settings")
+                _doctor_line(
+                    results,
+                    "INFO",
+                    "optional global Workflow agent not set (only needed for manual Workflows-page planning)",
+                )
             if automation.get("agent") and automation.get("model"):
                 _doctor_line(
                     results,
@@ -997,11 +1001,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                     f"global Automation agent: {automation.get('agent')} / {automation.get('model')}",
                 )
             else:
-                _doctor_line(results, "WARN", "global Automation agent is not configured in Kangentic Settings")
+                _doctor_line(
+                    results,
+                    "INFO",
+                    "optional global Automation agent not set (only needed for Agent-evaluation conditions)",
+                )
         except json.JSONDecodeError as exc:
             _doctor_line(results, "WARN", f"cannot read Kangentic global config: {exc}")
     else:
-        _doctor_line(results, "WARN", f"Kangentic global config not found at {macOS_config}")
+        _doctor_line(
+            results,
+            "INFO",
+            f"Kangentic global config not found at {macOS_config}; optional global agents are unset",
+        )
 
     project_mcp = root / ".kangentic" / "mcp-config.json"
     if not project_mcp.exists():

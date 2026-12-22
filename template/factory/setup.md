@@ -17,16 +17,16 @@ One-time setup for an AI Factory repository. The board recipe lives in `factory/
 
 Only Architect, Spec Review, Executing and Verify have `autoSpawn: true`. Plan Approval, Ready to Merge and Archive are human gates (`autoSpawn: false`). The shipped recipe has no `modelOverride`; auto-spawn columns use the host's configured OpenCode default. To pin role-specific models, set `modelOverride` and optional `effortOverride` on the `kangentic.json` columns, or create an ignored `local/board.recipe.json` in the template workspace so `factory init` seeds it (see Local model preferences below). Verify the model in the actual OpenCode session, not only in `applied_model`.
 
-## Global settings that cannot be committed
+## Optional global settings (cannot be committed)
 
-Configure these in Kangentic **Settings → Workflows** (they are machine-wide, not in `kangentic.json`):
+Kangentic stores two optional agents in its app config (machine-wide, not in `kangentic.json`). The normal automated flow needs neither: `factory start` saves the deterministic workflow plan directly, and every condition in the shipped recipe is text-based.
 
-| Setting | Value |
-| --- | --- |
-| Workflow agent | `opencode` + a model available on your host (for example from `opencode models`) |
-| Automation agent | `opencode` + a model available on your host (a stronger review model works well) |
+| Setting | Set it only when | Value |
+| --- | --- | --- |
+| Workflow agent | You use the Workflows page/agent to plan a workflow manually from a brief | `opencode` + a model available on your host |
+| Automation agent | You add an automation row with an **Agent evaluation** condition | `opencode` + a model available on your host (a stronger review model works well) |
 
-The first `factory doctor` run reports these from Kangentic's global app config.
+`factory doctor` reports configured values and treats unset optional agents as informational.
 
 ### Local model preferences
 
@@ -71,7 +71,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 - **Model overrides:** the shipped recipe sets no `modelOverride`; columns inherit the host's OpenCode default. Add `modelOverride` / `effortOverride` in `kangentic.json` or use `local/board.recipe.json` for machine-specific choices. Verify the actual OpenCode session/model, since some provider/model IDs can be recorded in `applied_model` without reaching the session.
 - **Task card locking and pause/resume:** Kangentic MCP refuses to move workflow cards to Done, including while paused; only the owner can drag them Done in the app. Do **not** pause/resume a workflow as a workaround: in v0.74.0 Resume spawns new sessions for suspended agents even in columns with `autoSpawn: false` (Ready to Merge), which then fall back to the app's default model. `factory watch --auto-merge` merges worktrees, prints which cards need the owner drag and never pauses/resumes. `factory merge-task <task-id>` does the same for one card.
 - **Archive:** the Workflow agent does not create a terminal Integration & Archive task; `factory finish` is that integration step on the integration branch. The Archive column stays available for a future project-placed integration agent.
-- **Global settings:** Workflow/Automation agents and model IDs live in the app config, not the repository; `factory doctor` checks them and reports warnings when values are missing or use direct model IDs.
+- **Global settings:** Workflow and Automation agents are optional and machine-wide; they live in Kangentic's app config, not the repository. They are only needed for manual Workflows-page planning or Agent-evaluation automation conditions respectively.
 
 ## Manual fallbacks
 
