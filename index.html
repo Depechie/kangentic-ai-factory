@@ -54,6 +54,15 @@
       border-radius: 4px;
       padding: 0.35rem 0.55rem;
     }
+    .status-link {
+      color: var(--accent);
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+    .status-link:hover {
+      color: var(--ink);
+      border-color: var(--ink);
+    }
     h1 {
       font-family: var(--font-serif);
       font-size: clamp(2.3rem, 5vw + 1rem, 4rem);
@@ -227,7 +236,10 @@
   <div class="shell">
     <div class="topline">
       <p class="eyebrow">AI Factory · Documentation</p>
-      <span class="status">Design agreed · not built yet</span>
+      <div style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap">
+        <a class="status status-link" href="setup.html">Setup guide →</a>
+        <span class="status">Template 0.2.1 · Kangentic 0.74.0</span>
+      </div>
     </div>
 
     <h1>From intent to archived change.</h1>
@@ -343,7 +355,7 @@
 
     <footer>
       <span>Minimal-light editorial skin · Diagram Design · static HTML + inline SVG</span>
-      <span><a href="README.md">Project README</a> · design and diagrams in this repository</span>
+      <span><a href="README.md">Project README</a> · <a href="setup.html">Setup guide</a> · design and diagrams in this repository</span>
     </footer>
   </div>
 </body>

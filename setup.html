@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Setup · AI Factory</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper:   #f5f5f5;
+      --surface: #ffffff;
+      --ink:     #2d3142;
+      --muted:   #4f5d75;
+      --soft:    #5a6580;
+      --accent:  #bf4520;
+      --accent-soft: rgba(191,69,32,0.08);
+      --rule:    rgba(45,49,66,0.14);
+      --font-sans:  'Geist', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:  'Geist Mono', ui-monospace, monospace;
+    }
+    html { background: var(--paper); scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.55;
+      padding: 4rem 2rem 3rem;
+    }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { color: var(--ink); }
+    .shell { max-width: 1080px; margin: 0 auto; }
+    .topline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.25rem;
+    }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .eyebrow a { color: inherit; text-decoration: none; }
+    .eyebrow a:hover { color: var(--accent); }
+    .topnav {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .topnav a {
+      color: var(--muted);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      padding-bottom: 1px;
+    }
+    .topnav a:hover { color: var(--ink); border-color: var(--ink); }
+    .topnav .active { color: var(--accent); border-color: var(--accent); }
+    .status {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--soft);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 0.35rem 0.55rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(2.3rem, 5vw + 1rem, 4rem);
+      font-weight: 400;
+      letter-spacing: -0.025em;
+      line-height: 1.05;
+      margin-bottom: 1.1rem;
+      max-width: 16ch;
+    }
+    .lede {
+      color: var(--muted);
+      font-size: clamp(1rem, 0.4vw + 0.95rem, 1.12rem);
+      max-width: 72ch;
+      margin-bottom: 1.25rem;
+    }
+    .intro-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.5rem;
+      margin-bottom: 2.75rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .intro-links a { text-decoration: none; border-bottom: 1px solid var(--rule); padding-bottom: 0.25rem; }
+    .intro-links a:hover { border-color: var(--accent); }
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      list-style: none;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      padding: 0.9rem 0;
+      margin-bottom: 2.75rem;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .toc a { color: var(--muted); text-decoration: none; }
+    .toc a:hover { color: var(--accent); }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      border-top: 1px solid var(--rule);
+      padding-top: 1rem;
+      margin: 2.5rem 0 1.25rem;
+    }
+    .section-head:first-of-type { margin-top: 0; }
+    .section-head h2 {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 500;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .section-head span {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      color: var(--soft);
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 1.5rem 1.5rem 1.35rem;
+      margin-bottom: 1.25rem;
+    }
+    .panel h3 {
+      font-size: 1.08rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.3;
+      margin-bottom: 0.5rem;
+    }
+    .panel p { color: var(--muted); font-size: 0.92rem; max-width: 72ch; }
+    .panel p + p { margin-top: 0.6rem; }
+    .panel ul, .panel ol { padding-left: 1.2rem; color: var(--muted); font-size: 0.92rem; }
+    .panel li + li { margin-top: 0.35rem; }
+    .panel li strong { color: var(--ink); }
+    .steps { counter-reset: step; display: grid; gap: 1.25rem; }
+    .step {
+      display: grid;
+      grid-template-columns: 3.25rem minmax(0, 1fr);
+      gap: 1.25rem;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 1.5rem;
+    }
+    .step-num {
+      counter-increment: step;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.1em;
+      color: var(--accent);
+      padding-top: 0.15rem;
+    }
+    .step-num::before { content: counter(step, decimal-leading-zero); }
+    .step h3 {
+      font-size: 1.12rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.3;
+      margin-bottom: 0.55rem;
+    }
+    .step p { color: var(--muted); font-size: 0.92rem; max-width: 70ch; }
+    .step p + p, .step pre + p, .step p + pre, .step ul + p, .step p + ul, .step table + p { margin-top: 0.85rem; }
+    .step ul { margin: 0.65rem 0 0; padding-left: 1.2rem; color: var(--muted); font-size: 0.92rem; }
+    .step li + li { margin-top: 0.35rem; }
+    .step li strong { color: var(--ink); }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      background: rgba(45,49,66,0.06);
+      border-radius: 4px;
+      padding: 0.12rem 0.32rem;
+      color: var(--ink);
+    }
+    pre {
+      background: #262a39;
+      color: #eef0f4;
+      border-radius: 6px;
+      padding: 1rem 1.1rem;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      line-height: 1.65;
+      margin: 0.85rem 0;
+      border: 1px solid #1f222f;
+    }
+    pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+    pre .comment { color: #9aa5bd; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.85rem 0;
+      font-size: 0.88rem;
+    }
+    th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--soft);
+      border-bottom: 1px solid var(--rule);
+      padding: 0.55rem 0.65rem;
+      vertical-align: bottom;
+    }
+    td {
+      border-bottom: 1px solid rgba(45,49,66,0.08);
+      padding: 0.6rem 0.65rem;
+      color: var(--muted);
+      vertical-align: top;
+    }
+    td:first-child { color: var(--ink); }
+    tr:last-child td { border-bottom: 0; }
+    .table-wrap { overflow-x: auto; }
+    .callout {
+      border-left: 2px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 0 6px 6px 0;
+      padding: 0.85rem 1rem;
+      margin: 0.9rem 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .callout strong { color: var(--ink); }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.75rem 0 0; }
+    .pill {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 0.28rem 0.45rem;
+      background: var(--surface);
+    }
+    footer {
+      border-top: 1px solid var(--rule);
+      margin-top: 2.75rem;
+      padding-top: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.75rem 2rem;
+      color: var(--soft);
+      font-size: 0.8rem;
+    }
+    footer a { color: var(--muted); text-underline-offset: 3px; }
+    footer a:hover { color: var(--ink); }
+    @media (max-width: 720px) {
+      body { padding: 2.5rem 1.25rem 2rem; }
+      h1 { max-width: 100%; }
+      .step { grid-template-columns: 1fr; gap: 0.45rem; padding: 1.25rem; }
+      .step-num { padding-top: 0; }
+    }
+    @media print {
+      body { padding: 1cm; }
+      .toc, .intro-links { display: none; }
+      .step, .panel { break-inside: avoid; }
+      pre { white-space: pre-wrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topline">
+      <p class="eyebrow"><a href="index.html">AI Factory · Documentation</a></p>
+      <nav class="topnav" aria-label="Site sections">
+        <a href="index.html">Diagrams</a>
+        <a class="active" href="setup.html">Setup guide</a>
+        <a href="README.md">README</a>
+        <span class="status">Template 0.2.1 · Kangentic 0.74.0</span>
+      </nav>
+    </div>
+
+    <h1>From template to a running factory.</h1>
+    <p class="lede">Apply the AI Factory overlay to a repository, connect it to Kangentic and use the automated flow from approved plan to archived change. Built from OpenSpec / intent-driven-template, Kangentic and OpenCode role agents.</p>
+    <div class="intro-links">
+      <a href="#before-you-start">Before you start</a>
+      <a href="#apply">Apply to a repository</a>
+      <a href="#kangentic">Configure Kangentic</a>
+      <a href="#flow">Run a change</a>
+      <a href="#notes">Known workarounds</a>
+    </div>
+    <ul class="toc" aria-label="On this page">
+      <li><a href="#before-you-start">01 · Before you start</a></li>
+      <li><a href="#apply">02 · Apply the overlay</a></li>
+      <li><a href="#kangentic">03 · Configure Kangentic</a></li>
+      <li><a href="#flow">04 · Run a change</a></li>
+      <li><a href="#notes">05 · Workarounds</a></li>
+      <li><a href="#commands">06 · Command reference</a></li>
+    </ul>
+
+    <div class="section-head" id="before-you-start">
+      <h2>01 / Before you start</h2>
+      <span>host requirements</span>
+    </div>
+    <div class="panel">
+      <h3>What you need on the machine</h3>
+      <ul>
+        <li><strong>Kangentic desktop app</strong> — tested against v0.74.0.</li>
+        <li><strong>OpenSpec CLI</strong> — <code>openspec</code> on <code>PATH</code>; 2.4.1 tested.</li>
+        <li><strong>Git, OpenCode and your project toolchain</strong> — tests, analyzer and build commands for the app being changed.</li>
+        <li><strong>Model access</strong> — the board recipe references <code>headroom-opencode-go/deepseek-v4.1-flash</code> and <code>headroom-opencode-go/glm-5.3</code>; change them in <code>factory/board.recipe.json</code> if your host uses other models.</li>
+      </ul>
+      <div class="callout"><strong>No container required.</strong> OpenSpec and the factory scripts run from the host for now. A container wrapper is deferred.</div>
+    </div>
+
+    <div class="section-head" id="apply">
+      <h2>02 / Apply the overlay</h2>
+      <span>init · placeholders · sync</span>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Clone the template workspace and initialize the target repository</h3>
+          <p>Run the workspace wrapper from the cloned <code>kangentic-ai-factory</code> directory. It copies the overlay and creates <code>kangentic.json</code> from the board recipe when the target has none.</p>
+          <pre><code><span class="comment"># new repository</span>
+./bin/factory init /path/to/new-app
+
+<span class="comment"># existing repository: overwrite factory-owned files only</span>
+./bin/factory init /path/to/existing-app --force</code></pre>
+          <div class="pill-row" aria-label="Factory commands">
+            <span class="pill">factory init</span>
+            <span class="pill">factory sync</span>
+            <span class="pill">factory doctor</span>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Replace the project placeholders</h3>
+          <p>The overlay is project-agnostic. Edit these three files for the target app before running a change:</p>
+          <ul>
+            <li><code>AGENTS.md</code> — stack, architecture, commands, environment flags and domain constraints.</li>
+            <li><code>openspec/config.yaml</code> — project context and rules used by OpenSpec planning.</li>
+            <li><code>opencode.json</code> — project MCP servers and OpenCode configuration.</li>
+          </ul>
+          <p>Mirror the key commands and constraints in <code>AGENTS.md</code> and <code>openspec/config.yaml</code>, then commit the overlay with the project.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Know what is replaced and what is kept</h3>
+          <p>Ownership is recorded in <code>ownership.json</code>. Later updates use a three-way merge for shared files; project-owned work is never overwritten.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Class</th><th>Examples</th><th>Sync rule</th></tr></thead>
+              <tbody>
+                <tr><td>upstream</td><td>skills, schemas, specialist agents</td><td>replace untouched; three-way merge if locally edited</td></tr>
+                <tr><td>factory</td><td><code>factory/**</code>, factory roles and adapters</td><td>updated from the template</td></tr>
+                <tr><td>shared</td><td><code>AGENTS.md</code>, <code>openspec/config.yaml</code>, <code>opencode.json</code></td><td>three-way merge; conflicts reported as <code>*.factory-new</code></td></tr>
+                <tr><td>project</td><td><code>adr/**</code>, <code>openspec/changes/**</code>, <code>openspec/specs/**</code>, <code>.factory/**</code>, <code>kangentic.json</code></td><td>never overwritten</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <pre><code><span class="comment"># preview or apply template updates</span>
+./bin/factory sync /path/to/app --check
+./bin/factory sync /path/to/app</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head" id="kangentic">
+      <h2>03 / Configure Kangentic</h2>
+      <span>board recipe · global agents · preflight</span>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Open the project in Kangentic once</h3>
+          <p>Kangentic applies <code>kangentic.json</code> (from <code>factory/board.recipe.json</code>) and writes <code>.kangentic/mcp-config.json</code>. If the app seeds built-in starter columns, rewrite <code>kangentic.json</code> with the app-assigned column IDs and let it reload.</p>
+          <p>The recipe defines nine columns: <strong>To Do → Architect → Spec Review → Plan Approval → Executing → Verify → Ready to Merge → Archive → Done</strong>. Only Architect, Spec Review, Executing and Verify auto-spawn; Plan Approval, Ready to Merge and Archive are human gates.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Set the global agents in Kangentic</h3>
+          <p>These settings are machine-wide and live in Kangentic's app config, not in the repository. Open <strong>Settings → Workflows</strong>:</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Setting</th><th>Reference value</th></tr></thead>
+              <tbody>
+                <tr><td>Workflow agent</td><td><code>opencode</code> + <code>headroom-opencode-go/deepseek-v4.1-flash</code> · effort <code>medium</code></td></tr>
+                <tr><td>Automation agent</td><td><code>opencode</code> + <code>headroom-opencode-go/glm-5.3</code> · effort <code>high</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Run the preflight check</h3>
+          <p>From the target repository root:</p>
+          <pre><code>python3 factory/bin/factory doctor</code></pre>
+          <p>This checks overlay files, the board recipe, the global Kangentic agents, active <code>tasks.md</code> files and MCP reachability. The first run warns only if the Kangentic project has not been opened yet.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head" id="flow">
+      <h2>04 / Run a change</h2>
+      <span>plan → approve → automate → archive</span>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Plan and approve the OpenSpec change</h3>
+          <p>Create a card in <strong>To Do</strong> with the feature request and scope, then move it to <strong>Architect</strong>. The Architect writes the OpenSpec change under <code>openspec/changes/&lt;change-name&gt;/</code>; Spec Review checks it independently.</p>
+          <div class="callout"><strong>Fresh-spawn note:</strong> in Kangentic v0.74.0 a planning-card Spec Review session can spawn empty. Send it one manual review prompt if it sits with no tool calls.</div>
+          <p>At <strong>Plan Approval</strong>, read <code>proposal.md</code>, <code>design.md</code>, <code>specs/.../spec.md</code> and <code>tasks.md</code>. Check that each task has <code>description</code>, <code>files</code> (≤3), <code>verify</code> and <code>depends-on</code>, then lint and commit the change on the main branch before dragging the planning card to <strong>Done</strong>.</p>
+          <pre><code>python3 factory/bin/factory lint &lt;change-name&gt;</code></pre>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Start the deterministic implementation workflow</h3>
+          <p><code>factory start</code> parses <code>tasks.md</code>, creates one Kangentic workflow card per unchecked task with <code>waitsFor</code> dependency links, routes tasks from Executing to Verify to Ready to Merge and starts the workflow. No brief paste or Workflows-page start click is needed.</p>
+          <pre><code>python3 factory/bin/factory start &lt;change-name&gt;
+<span class="comment"># inspect or leave a draft first</span>
+python3 factory/bin/factory start &lt;change-name&gt; --dry-run
+python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Watch, auto-nudge and merge</h3>
+          <p>Run the watcher in a terminal. It prints card moves, auto-nudges fresh Executing/Verify sessions that sit at zero tool calls after 45 seconds, commits each task worktree and merges it into the integration branch.</p>
+          <pre><code>python3 factory/bin/factory watch &lt;change-name&gt; --auto-merge</code></pre>
+          <div class="callout"><strong>Owner action:</strong> when a card reaches <strong>Ready to Merge</strong>, drag it to <strong>Done</strong> in Kangentic. Kangentic only allows the owner to make that move; the watcher prints the card number and keeps polling. Dependent tasks start automatically once their blockers are Done.</div>
+          <p>Do not pause/resume the workflow as a workaround: removing pause/resume is deliberate. Use <code>factory merge-task &lt;id&gt;</code> to recover one card after resolving a merge conflict.</p>
+        </div>
+      </div>
+      <div class="step">
+        <span class="step-num" aria-hidden="true"></span>
+        <div>
+          <h3>Review, finish and release</h3>
+          <p>After the workflow completes, review the merged diff and tests on the integration branch, then archive and sync the living specs with one command:</p>
+          <pre><code>python3 factory/bin/factory finish &lt;change-name&gt;</code></pre>
+          <p><code>factory finish</code> ticks the <code>tasks.md</code> checkboxes, validates strictly, archives the change, creates or updates living specs and commits the archive. Use <code>--no-commit</code> to leave those changes uncommitted.</p>
+          <p>Pushing and releasing remain project-specific. Run your project's release script and upload process separately; the factory CLI never pushes or publishes.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head" id="notes">
+      <h2>05 / Known workarounds</h2>
+      <span>Kangentic v0.74.0</span>
+    </div>
+    <div class="panel">
+      <h3>Kangentic notes carried by the template</h3>
+      <ul>
+        <li><strong>Fresh-reviewer spawn gap:</strong> fresh Verify sessions can sit at zero tool calls. <code>factory watch</code> nudges Executing/Verify sessions after <code>--nudge-after</code> seconds (default 45); planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session and model, not just <code>applied_model</code>.</li>
+        <li><strong>Model overrides:</strong> use <code>headroom-opencode-go/...</code> IDs in the recipe. Direct <code>opencode-go/...</code> overrides were recorded but did not reach the running OpenCode session.</li>
+        <li><strong>Task card locking:</strong> Kangentic MCP refuses Done moves for workflow cards, even while paused. Only the owner drags them Done. Do not pause/resume: v0.74.0 Resume can spawn sessions in columns with <code>autoSpawn: false</code> on the app default model.</li>
+        <li><strong>Archive:</strong> the Workflow agent does not create a terminal integration task; <code>factory finish</code> performs that step on the integration branch. The Archive column remains available for a future project-placed agent.</li>
+        <li><strong>Global settings:</strong> Workflow and Automation agents live in Kangentic's app config. <code>factory doctor</code> reports warnings when values are missing or use direct model IDs.</li>
+      </ul>
+    </div>
+
+    <div class="section-head" id="commands">
+      <h2>06 / Command reference</h2>
+      <span>run from the target repo root</span>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>factory doctor</code></td><td>Checks overlay files, board recipe, global agents, active tasks and MCP reachability.</td></tr>
+            <tr><td><code>factory lint [&lt;change&gt;|--all]</code></td><td>Validates task IDs, required metadata, cycles, file overlaps and the three-file limit.</td></tr>
+            <tr><td><code>factory start &lt;change&gt;</code></td><td>Deterministically creates and starts the Kangentic workflow from <code>tasks.md</code>.</td></tr>
+            <tr><td><code>factory watch &lt;change&gt; --auto-merge</code></td><td>Nudges stalled sessions, commits and merges task worktrees; leaves Ready-to-Merge cards for the owner to drag Done.</td></tr>
+            <tr><td><code>factory merge-task &lt;id&gt;</code></td><td>Merges one task worktree after a manual recovery; reports if the card still needs a Done drag.</td></tr>
+            <tr><td><code>factory finish &lt;change&gt;</code></td><td>Ticks tasks, validates strictly, archives, syncs living specs and commits the archive.</td></tr>
+            <tr><td><code>./bin/factory init &lt;path&gt;</code></td><td>Workspace command: applies the template overlay to a repository.</td></tr>
+            <tr><td><code>./bin/factory sync &lt;path&gt; [--check]</code></td><td>Workspace command: updates template files with ownership-aware three-way merges.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="margin-top:1rem">Detailed reference: <a href="template/factory/setup.md">template/factory/setup.md</a> · Template overview: <a href="README.md">README.md</a> · Architecture diagrams: <a href="index.html">documentation index</a>.</p>
+    </div>
+
+    <footer>
+      <span>AI Factory · static setup guide · OpenSpec · Kangentic · OpenCode</span>
+      <span><a href="index.html">Documentation</a> · <a href="README.md">Project README</a></span>
+    </footer>
+  </div>
+</body>
+</html>
