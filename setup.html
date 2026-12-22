@@ -468,7 +468,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
           <p>Run the watcher in a terminal. It prints card moves, auto-nudges fresh Executing/Verify sessions that sit at zero tool calls after 45 seconds, commits each task worktree and merges it into the integration branch.</p>
           <pre><code>python3 factory/bin/factory watch &lt;change-name&gt; --auto-merge</code></pre>
           <div class="callout"><strong>Owner action:</strong> when a card reaches <strong>Ready to Merge</strong>, drag it to <strong>Done</strong> in Kangentic. Kangentic only allows the owner to make that move; the watcher prints the card number and keeps polling. Dependent tasks start automatically once their blockers are Done.</div>
-          <p>Do not pause/resume the workflow as a workaround: removing pause/resume is deliberate. Use <code>factory merge-task &lt;id&gt;</code> to recover one card after resolving a merge conflict.</p>
+          <p>Do not pause/resume the workflow as a workaround; the CLI never pauses or resumes it. Use <code>factory merge-task &lt;id&gt;</code> to recover one card after resolving a merge conflict.</p>
         </div>
       </div>
       <div class="step">

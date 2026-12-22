@@ -133,7 +133,7 @@
       </svg>
     </div>
 
-    <p class="caption"><code>factory sync</code> fetches the pinned upstream commit range, replaces untouched upstream files, 3-way merges locally edited shared files, updates factory-owned files from the overlay version, then runs <code>openspec schema validate intent-driven</code>. Kangentic is not vendored: the app owns and migrates its own config, while the board recipe is offered to existing projects as a diff.</p>
+    <p class="caption"><code>factory sync</code> updates from the local template overlay: it replaces untouched upstream files, 3-way merges locally edited shared files, updates factory-owned files and preserves project-owned work. Fetch and update the upstream template clone separately; the sync command itself does not fetch remote commits. Kangentic is not vendored: the app owns and migrates its own config, and <code>kangentic.json</code> is project-owned after the initial recipe copy.</p>
   </div>
 </body>
 </html>

@@ -34,7 +34,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 
 ## Recommended automated change flow
 
-1. **Plan approval (human):** the Architect and Spec Review complete the OpenSpec change in `openspec/changes/<change>/`. Review the spec and `tasks.md`, merge/prepare the change on the integration branch (`main`).
+1. **Plan on the board (human + agents):** create a card in To Do, move it to Architect, let Spec Review run, then approve it at Plan Approval. If a fresh Spec Review session spawns empty, send it one manual review prompt. Review the OpenSpec change, commit/merge it on the integration branch (`main`), then drag the planning card to Done.
 2. **Lint and preflight:**
    ```bash
    factory doctor
@@ -49,7 +49,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
    ```bash
    factory watch <change> --auto-merge
    ```
-   It prints task cards as they move, nudges a fresh Executing/Verify session that sits with zero tool calls (the first test drive needed a manual prompt or a ~5 minute Workflow recovery), commits each Ready to Merge task worktree and merges its branch into `main`. Kangentic only allows the owner to move workflow cards to Done in the app, so drag each merged card to Done when the watcher reports it; the watcher keeps polling and continues with dependent tasks. It never pauses/resumes the workflow (resume can spawn agents in non-agent columns with the default model). A merge conflict stops the loop with instructions to resolve and run `factory merge-task <id>`; no push happens.
+   It prints task cards as they move, auto-nudges fresh Executing/Verify sessions that sit with zero tool calls after `--nudge-after` seconds (default 45), commits each Ready to Merge task worktree and merges its branch into `main`. Kangentic only allows the owner to move workflow cards to Done in the app, so drag each merged card to Done when the watcher reports it; the watcher keeps polling and continues with dependent tasks. It never pauses/resumes the workflow (resume can spawn agents in non-agent columns with the default model). A merge conflict stops the loop with instructions to resolve and run `factory merge-task <id>`; no push happens.
 5. **Review and finish (human):** inspect the merged diff, then run:
    ```bash
    factory finish <change>
@@ -59,8 +59,8 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 
 ## Kangentic v0.74.0 notes and workarounds
 
-- **Fresh-reviewer spawn gap:** a fresh Spec Review spawn can still need a manual MCP prompt, and fresh Verify sessions can sit with zero tool calls. `factory watch` auto-nudges zero-tool-call Executing/Verify sessions after `--nudge-after` seconds (default 45; verified live in the second test drive). Planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session/model, not just `applied_model`.
-- **Model overrides:** use `headroom-opencode-go/...` IDs in `kangentic.json`; direct `opencode-go/...` overrides did not take effect in the OpenCode session during the first test drive.
+- **Fresh-reviewer spawn gap:** a fresh Spec Review spawn can still need a manual MCP prompt, and fresh Verify sessions can sit with zero tool calls. `factory watch` auto-nudges zero-tool-call Executing/Verify sessions after `--nudge-after` seconds (default 45). Planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session/model, not just `applied_model`.
+- **Model overrides:** use `headroom-opencode-go/...` IDs in `kangentic.json`; direct `opencode-go/...` overrides did not take effect in the OpenCode session.
 - **Task card locking and pause/resume:** Kangentic MCP refuses to move workflow cards to Done, including while paused; only the owner can drag them Done in the app. Do **not** pause/resume a workflow as a workaround: in v0.74.0 Resume spawns new sessions for suspended agents even in columns with `autoSpawn: false` (Ready to Merge), which then fall back to the app's default model. `factory watch --auto-merge` merges worktrees, prints which cards need the owner drag and never pauses/resumes. `factory merge-task <task-id>` does the same for one card.
 - **Archive:** the Workflow agent does not create a terminal Integration & Archive task; `factory finish` is that integration step on the integration branch. The Archive column stays available for a future project-placed integration agent.
 - **Global settings:** Workflow/Automation agents and model IDs live in the app config, not the repository; `factory doctor` checks them and reports warnings when values are missing or use direct model IDs.

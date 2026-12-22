@@ -68,8 +68,8 @@ Open `index.html` in a browser as the documentation starting point. Each diagram
 | File | Diagram Design type | What it explains |
 | --- | --- | --- |
 | [`diagrams/01-factory-overview.html`](diagrams/01-factory-overview.html) | Architecture | The three planes: agents and the human owner, Kangentic's board and worktrees, and the project repo's OpenSpec, spec, ADR and factory files |
-| [`diagrams/02-factory-gates.html`](diagrams/02-factory-gates.html) | Steps | The seven gates from Architect to Archive, with Plan Approval as the human pivot |
-| [`diagrams/03-task-delivery-loop.html`](diagrams/03-task-delivery-loop.html) | Flowchart | One task card: waitsFor deps, Executing, Verify PASS / FAIL loop (max 2), human merge and Done |
+| [`diagrams/02-factory-gates.html`](diagrams/02-factory-gates.html) | Steps | The board gates from Architect to Ready to Merge, with Plan Approval as the human pivot and archive handled by `factory finish` |
+| [`diagrams/03-task-delivery-loop.html`](diagrams/03-task-delivery-loop.html) | Flowchart | One task card: waitsFor deps, Executing, Verify PASS / FAIL loop (max 2), watcher auto-merge and owner Done drag |
 | [`diagrams/04-template-ownership.html`](diagrams/04-template-ownership.html) | Tree | The four ownership classes that make the template update-friendly: upstream, factory, shared patched and project-owned |
 
 ## Layout

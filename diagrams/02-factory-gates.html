@@ -71,7 +71,7 @@
   <div class="frame">
     <p class="eyebrow">Steps · Diagram Design</p>
     <h1>Seven gates on the factory board</h1>
-    <p class="lede">Backlog and To Do feed the first gate; Archive hands the change to Done. Plan Approval is the pivot: the human merges the spec and starts the task workflow.</p>
+    <p class="lede">Backlog and To Do feed the first gate. Plan Approval is the pivot: the human merges the spec and starts the task workflow. The watcher merges task branches; the owner drags Ready-to-Merge cards Done.</p>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="02-factory-gates-title 02-factory-gates-desc">
@@ -139,11 +139,11 @@
           <text x="160" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">No source edits</text>
 
           <text x="320" y="360" fill="#2d3142" font-size="12" font-weight="600">Spec Review</text>
-          <text x="320" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Fresh reviewer, new model</text>
+          <text x="320" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Fresh reviewer session</text>
           <text x="320" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">PASS or send it back</text>
 
           <text x="480" y="360" fill="#bf4520" font-size="12" font-weight="600">Plan Approval</text>
-          <text x="480" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Human merges the spec</text>
+          <text x="480" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Human merges spec on main</text>
           <text x="480" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Then starts workflow</text>
 
           <text x="640" y="360" fill="#2d3142" font-size="12" font-weight="600">Executing</text>
@@ -155,12 +155,12 @@
           <text x="800" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Fail loops back, max 2</text>
 
           <text x="960" y="360" fill="#2d3142" font-size="12" font-weight="600">Ready to Merge</text>
-          <text x="960" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Human merges task PR</text>
-          <text x="960" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Done unblocks waitsFor</text>
+          <text x="960" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Watcher merges branch</text>
+          <text x="960" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Owner drags Done</text>
 
           <text x="1120" y="360" fill="#2d3142" font-size="12" font-weight="600">Archive</text>
-          <text x="1120" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Tick boxes, sync specs</text>
-          <text x="1120" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">openspec archive</text>
+          <text x="1120" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Reserved column; finish</text>
+          <text x="1120" y="408" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">archives on main</text>
         </g>
 
         <!-- Legend -->
@@ -174,7 +174,7 @@
       </svg>
     </div>
 
-    <p class="caption">A task card only visits Executing, Verify and Ready to Merge; the terminal integration step visits Archive. A spec card only traverses Architect, Spec Review and Plan Approval before the workflow takes over.</p>
+    <p class="caption">A task card visits Executing, Verify and Ready to Merge; the watcher merges its branch there and the owner drags it Done. Archive is reserved for a future project-placed integration task; <code>factory finish</code> archives on main. A planning card traverses Architect, Spec Review and Plan Approval before the workflow takes over.</p>
   </div>
 </body>
 </html>

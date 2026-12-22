@@ -91,4 +91,4 @@ Planning artifacts must exist on the integration branch before implementation st
 - `factory merge-task <task-id>` — does the commit/merge step for one card, for manual recovery when auto-merge is off, and reports when the owner still needs to drag it to Done.
 - `factory finish <change>` — ticks the `tasks.md` checkboxes, runs strict validation, archives the change, syncs living specs and commits the archive on the integration branch (`--no-commit` leaves it staged/uncommitted).
 
-Human gates stay at plan approval before `factory start` and at final review before `factory finish` / release. The CLI never pushes or releases on its own.
+Human gates stay at plan approval before `factory start`, at the owner's Ready-to-Merge drag to Done so dependent tasks can start, and at final review before `factory finish` / release. The CLI never pushes or releases on its own.

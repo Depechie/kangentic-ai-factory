@@ -71,7 +71,7 @@
   <div class="frame">
     <p class="eyebrow">Flowchart · Diagram Design</p>
     <h1>One task card's delivery loop</h1>
-    <p class="lede">Each approved task gets a card in its own worktree. The reviewer can send it back twice; a third FAIL leaves it parked for the human. A PASS still waits for a human merge before Done unblocks dependents.</p>
+    <p class="lede">Each approved task gets a card in its own worktree. The reviewer can send it back twice; a third FAIL leaves it parked for the human. On PASS, <code>factory watch</code> merges the task branch and the owner drags the card Done to unblock dependents.</p>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="03-task-delivery-loop-title 03-task-delivery-loop-desc">
@@ -123,7 +123,7 @@
         <rect x="420" y="464" width="280" height="64" rx="6" fill="#f5f5f5"/>
         <rect x="420" y="464" width="280" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
         <text x="560" y="492" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Ready to Merge</text>
-        <text x="560" y="508" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">human merges PR to main</text>
+        <text x="560" y="508" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">watcher merges; owner drags Done</text>
 
         <!-- Done oval -->
         <rect x="430" y="592" width="260" height="64" rx="20" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
@@ -133,7 +133,7 @@
       </svg>
     </div>
 
-    <p class="caption">Tasks without a dependency path start together; each card runs in its own worktree and reaches Done only after the human merge at Ready to Merge. The same review bounce pattern returns a failed spec from Spec Review to Architect.</p>
+    <p class="caption">Tasks without a dependency path start together; each card runs in its own worktree. The watcher commits and merges the task branch, then the owner drags the card to Done, which unblocks dependents. The same review bounce pattern returns a failed spec from Spec Review to Architect.</p>
   </div>
 </body>
 </html>

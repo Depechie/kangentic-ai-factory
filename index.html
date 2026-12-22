@@ -307,7 +307,7 @@
           </svg>
         </div>
         <h3>Seven gates on the factory board</h3>
-        <p>Architect to Archive in order, with Plan Approval as the human pivot and Verify's review bounce in between.</p>
+        <p>Architect through Ready to Merge in order: Plan Approval is the human pivot, Verify's review bounce returns failures, and the watcher merges at Ready to Merge before the owner drags Done.</p>
         <span class="card-link">Open diagram</span>
       </a>
 
@@ -328,7 +328,7 @@
           </svg>
         </div>
         <h3>One task card's delivery loop</h3>
-        <p>WaitsFor dependencies, Executing, Verify PASS or a FAIL sent back up to twice, then a human merge at Ready to Merge before Done.</p>
+        <p>WaitsFor dependencies, Executing, Verify PASS or a FAIL sent back up to twice, then <code>watch --auto-merge</code> merges the branch and the owner drags the card Done.</p>
         <span class="card-link">Open diagram</span>
       </a>
 
