@@ -335,7 +335,7 @@
           <a class="active" href="setup.html">Setup guide</a>
           <a href="https://github.com/Depechie/kangentic-ai-factory/blob/main/README.md">README</a>
         </nav>
-        <span class="status">Template 0.2.4 · Kangentic 0.74.0</span>
+        <span class="status">Template 0.2.5 · Kangentic 0.74.0</span>
         <a class="github-link" href="https://github.com/Depechie/kangentic-ai-factory" aria-label="View source on GitHub" title="View source on GitHub">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           <span>GitHub</span>
@@ -486,8 +486,9 @@
           <h3>Plan and approve the OpenSpec change</h3>
           <p>Create a card in <strong>To Do</strong> with the feature request and scope, then move it to <strong>Architect</strong>. The Architect writes the OpenSpec change under <code>openspec/changes/&lt;change-name&gt;/</code>; Spec Review checks it independently.</p>
           <div class="callout"><strong>Prompt delivery note:</strong> Spec Review and Verify use an <strong>On task enter → Send message</strong> automation with the built-in first message disabled, so entering from Architect or Executing still receives the role prompt. If a fresh session sits idle, check that On-enter row.</div>
-          <p>At <strong>Plan Approval</strong>, read <code>proposal.md</code>, <code>design.md</code>, <code>specs/.../spec.md</code> and <code>tasks.md</code>. Check that each task has <code>description</code>, <code>files</code> (≤3), <code>verify</code> and <code>depends-on</code>, then lint and commit the change on the main branch before dragging the planning card to <strong>Done</strong>.</p>
-          <pre><code>python3 factory/bin/factory lint &lt;change-name&gt;</code></pre>
+          <p>At <strong>Plan Approval</strong>, read <code>proposal.md</code>, <code>design.md</code>, <code>specs/.../spec.md</code> and <code>tasks.md</code>. Check that each task has <code>description</code>, <code>files</code> (≤3), <code>verify</code> and <code>depends-on</code>, then approve the plan with one command:</p>
+          <pre><code>python3 factory/bin/factory approve-plan &lt;change-name&gt;</code></pre>
+          <p>This validates and lints the planning worktree, commits its OpenSpec change, merges it into the integration branch and moves the planning card to <strong>Done</strong>. Use <code>--no-move</code> to leave the card for a manual drag.</p>
         </div>
       </div>
       <div class="step">
@@ -549,6 +550,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
           <tbody>
             <tr><td><code>factory doctor</code></td><td>Checks overlay files, board recipe, optional global agents, active tasks and MCP reachability.</td></tr>
             <tr><td><code>factory lint [&lt;change&gt;|--all]</code></td><td>Validates task IDs, required metadata, cycles, file overlaps and the three-file limit.</td></tr>
+            <tr><td><code>factory approve-plan &lt;change&gt;</code></td><td>Validates and lints the planning worktree, commits and merges the approved change into the integration branch, and moves the planning card to Done.</td></tr>
             <tr><td><code>factory start &lt;change&gt;</code></td><td>Deterministically creates and starts the Kangentic workflow from <code>tasks.md</code>.</td></tr>
             <tr><td><code>factory watch &lt;change&gt; --auto-merge</code></td><td>Commits and merges task worktrees; fallback-nudges stalled sessions (expected not to fire with On-enter prompts); leaves Ready-to-Merge cards for the owner to drag Done.</td></tr>
             <tr><td><code>factory merge-task &lt;id&gt;</code></td><td>Merges one task worktree after a manual recovery; reports if the card still needs a Done drag.</td></tr>

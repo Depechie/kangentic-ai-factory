@@ -261,10 +261,11 @@ exit 2
 class FakeMcp:
     """Tiny in-process Kangentic MCP double for start/watch integration tests."""
 
-    def __init__(self):
+    def __init__(self, move_task_result: str | None = None):
         self.tool_calls: list[tuple[str, dict]] = []
         self.workflow_state = "running"
         self.workflow_text = ""
+        self.move_task_result = move_task_result
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -359,6 +360,8 @@ class FakeMcp:
                 "  #1: running | started: now | tool calls: 0 | runtime: 0s\n"
             )
         if name == "kangentic_move_task":
+            if self.move_task_result is not None:
+                return self.move_task_result
             # Kangentic refuses MCP Done moves for workflow tasks, even while
             # paused. Simulate the owner dragging the card to Done after the merge.
             self.workflow_state = "complete"
@@ -366,6 +369,155 @@ class FakeMcp:
         if name == "kangentic_send_session_message":
             return "Message delivered."
         return ""
+
+
+class ApprovePlanTests(unittest.TestCase):
+    def _setup_planning_repo(self, tmp: Path) -> tuple[Path, Path]:
+        root = tmp / "repo"
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+        subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+        kangentic_dir = root / ".kangentic"
+        kangentic_dir.mkdir()
+        (kangentic_dir / ".gitignore").write_text(
+            "worktrees/\nmcp-config.json\n", encoding="utf-8"
+        )
+        (root / "README.md").write_text("base\n", encoding="utf-8")
+        (root / "kangentic.json").write_text(
+            json.dumps({"defaultBaseBranch": "main"}), encoding="utf-8"
+        )
+        subprocess.run(["git", "add", "."], cwd=root, check=True)
+        subprocess.run(["git", "commit", "-qm", "initial"], cwd=root, check=True)
+
+        worktree = kangentic_dir / "worktrees" / "14"
+        worktree.parent.mkdir(parents=True)
+        subprocess.run(
+            ["git", "worktree", "add", "-q", "-b", "planning-demo", str(worktree), "main"],
+            cwd=root,
+            check=True,
+        )
+        change_dir = worktree / "openspec" / "changes" / "demo"
+        change_dir.mkdir(parents=True)
+        (change_dir / "tasks.md").write_text(VALID_TASKS, encoding="utf-8")
+        return root, worktree
+
+    def _fake_openspec_path(self, tmp: Path) -> str:
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        openspec = bin_dir / "openspec"
+        openspec.write_text(
+            "#!/usr/bin/env bash\n"
+            "if [ \"$1\" = validate ]; then echo \"Change '$2' is valid\"; exit 0; fi\n"
+            "exit 2\n",
+            encoding="utf-8",
+        )
+        os.chmod(openspec, os.stat(openspec).st_mode | stat.S_IXUSR)
+        return f"{bin_dir}:{os.environ.get('PATH', '')}"
+
+    def test_approve_plan_commits_merges_and_moves_planning_card(self):
+        fake = FakeMcp(move_task_result="Moved #14 to Done.")
+        try:
+            with tempfile.TemporaryDirectory() as tmp_str:
+                tmp = Path(tmp_str)
+                root, _worktree = self._setup_planning_repo(tmp)
+                mcp_dir = root / ".kangentic"
+                (mcp_dir / "mcp-config.json").write_text(
+                    json.dumps(
+                        {
+                            "mcpServers": {
+                                "kangentic": {
+                                    "type": "http",
+                                    "url": fake.url,
+                                    "headers": {"X-Kangentic-Token": "test-token"},
+                                }
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                env = os.environ.copy()
+                env["PATH"] = self._fake_openspec_path(tmp)
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(FACTORY_CLI_PATH),
+                        "--root",
+                        str(root),
+                        "approve-plan",
+                        "demo",
+                    ],
+                    text=True,
+                    capture_output=True,
+                    env=env,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((root / "openspec" / "changes" / "demo" / "tasks.md").exists())
+                log = subprocess.run(
+                    ["git", "log", "--oneline", "-2"],
+                    cwd=root,
+                    text=True,
+                    capture_output=True,
+                ).stdout
+                self.assertIn("Add OpenSpec change demo", log)
+                self.assertEqual(
+                    fake.tool_calls,
+                    [("kangentic_move_task", {"taskId": "14", "column": "Done"})],
+                )
+                self.assertIn("Approved planning change 'demo'", result.stdout)
+                self.assertIn("Next: python3 factory/bin/factory start demo", result.stdout)
+        finally:
+            fake.close()
+
+    def test_approve_plan_rejects_changes_outside_planning_scope(self):
+        fake = FakeMcp(move_task_result="Moved #14 to Done.")
+        try:
+            with tempfile.TemporaryDirectory() as tmp_str:
+                tmp = Path(tmp_str)
+                root, worktree = self._setup_planning_repo(tmp)
+                (worktree / "lib").mkdir()
+                (worktree / "lib" / "a.dart").write_text("// unexpected\n", encoding="utf-8")
+                env = os.environ.copy()
+                env["PATH"] = self._fake_openspec_path(tmp)
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(FACTORY_CLI_PATH),
+                        "--root",
+                        str(root),
+                        "approve-plan",
+                        "demo",
+                    ],
+                    text=True,
+                    capture_output=True,
+                    env=env,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("outside planning scope", result.stderr)
+                self.assertIn("lib/a.dart", result.stderr)
+                self.assertFalse((root / "openspec" / "changes" / "demo").exists())
+                self.assertEqual(fake.tool_calls, [])
+        finally:
+            fake.close()
+
+    def test_start_points_to_approve_plan_when_change_only_in_planning_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp_str:
+            root, _worktree = self._setup_planning_repo(Path(tmp_str))
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(FACTORY_CLI_PATH),
+                    "--root",
+                    str(root),
+                    "start",
+                    "demo",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("exists in planning worktree #14", result.stderr)
+            self.assertIn("factory approve-plan demo --task-id 14", result.stderr)
 
 
 class AutomationLoopTests(unittest.TestCase):

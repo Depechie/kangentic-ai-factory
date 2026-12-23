@@ -2,7 +2,7 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.4`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+Status: template overlay and automation CLI prepared (factory `0.2.5`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
 
 **Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
@@ -17,6 +17,7 @@ Status: template overlay and automation CLI prepared (factory `0.2.4`, Kangentic
 - `factory/bin/factory` — project CLI:
   - `factory doctor` checks overlay files, board recipe, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
   - `factory lint [<change>|--all]` validates task IDs, metadata, cycles, file overlaps and the three-file limit.
+  - `factory approve-plan <change>` validates and lints the approved planning worktree, commits and merges its change into the integration branch and moves the planning card to Done (`--no-move` leaves the card to drag manually).
   - `factory start <change>` deterministically parses `tasks.md`, creates the planned Kangentic workflow through MCP (one card per unchecked task, `waitsFor` links from `depends-on`, `Executing -> Verify -> Ready to Merge`) and starts it. `--dry-run` / `--no-start` inspect without starting.
   - `factory watch <change> --auto-merge` polls the workflow, commits each Ready to Merge task worktree and merges it into the integration branch, and keeps a fallback nudge for Executing/Verify sessions that sit at zero tool calls (expected not to fire once the On-enter reviewer prompts work). It never pauses/resumes the workflow: Kangentic only lets the owner drag workflow cards to Done in the app, so the watcher prints when a merged card still needs that drag and keeps polling until the workflow completes. Without `--auto-merge` it only reports and fallback-nudges.
   - `factory merge-task <task-id>` performs the commit/merge step for one card and reports if the owner still needs to drag it to Done.

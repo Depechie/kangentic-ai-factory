@@ -4,6 +4,7 @@
 Project commands (run from the repository root or pass --root):
   factory doctor
   factory lint [<change>|--all]
+  factory approve-plan <change> [--task-id ID] [--no-move]
   factory start <change> [--dry-run] [--no-start] [--title TITLE]
   factory watch <change> [--auto-merge] [--nudge-after SECONDS] [--once]
   factory merge-task <task-id> [--branch BRANCH] [--no-move]
@@ -287,8 +288,32 @@ def workflow_title_for_change(change: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _planning_worktree_hint(root: Path, change: str) -> str:
+    worktrees_dir = root / ".kangentic" / "worktrees"
+    if not worktrees_dir.exists():
+        return ""
+    matches = sorted(
+        path
+        for path in worktrees_dir.iterdir()
+        if path.is_dir() and (path / "openspec" / "changes" / change).is_dir()
+    )
+    if not matches:
+        return ""
+    names = [path.name for path in matches]
+    task_arg = f" --task-id {names[0]}" if len(names) == 1 and names[0].isdigit() else ""
+    listed = ", ".join(f"#{name}" for name in names)
+    return (
+        f" Change '{change}' exists in planning worktree {listed}; "
+        f"approve and merge it first with: factory approve-plan {change}{task_arg}"
+    )
+
+
 def load_change_tasks(root: Path, change: str) -> lint_tasks.LintResult:
     tasks_path = root / "openspec" / "changes" / change / "tasks.md"
+    if not tasks_path.exists():
+        raise FactoryError(
+            f"tasks file not found: {tasks_path}.{_planning_worktree_hint(root, change)}"
+        )
     result = lint_tasks.lint_file(tasks_path)
     if not result.ok:
         raise FactoryError(lint_tasks.format_result(result))
@@ -546,8 +571,193 @@ def merge_and_finish_task(
 
 
 # ---------------------------------------------------------------------------
-# Commands: lint, start, watch, merge-task, finish, doctor
+# Commands: lint, approve-plan, start, watch, merge-task, finish, doctor
 # ---------------------------------------------------------------------------
+
+
+def _git_status_paths(path: Path) -> list[str]:
+    result = run_cmd(
+        ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        cwd=path,
+    )
+    records = result.stdout.split("\0")
+    paths: list[str] = []
+    index = 0
+    while index < len(records):
+        record = records[index]
+        index += 1
+        if not record or len(record) < 4:
+            continue
+        status = record[:2]
+        paths.append(record[3:])
+        if status[0] in "RC" or status[1] in "RC":
+            if index < len(records):
+                index += 1
+    return paths
+
+
+def _planning_change_allowed(rel: str, change: str) -> bool:
+    normalized = rel.replace("\\", "/")
+    change_prefix = f"openspec/changes/{change}"
+    if normalized == change_prefix or normalized.startswith(change_prefix + "/"):
+        return True
+    if normalized.startswith("openspec/changes/"):
+        return False
+    return normalized.lower().endswith((".md", ".mdx"))
+
+
+def _find_planning_worktree(
+    root: Path, change: str, task_id: str | None = None
+) -> tuple[Path, str | None]:
+    worktrees_dir = root / ".kangentic" / "worktrees"
+    if task_id:
+        display_id = str(task_id).lstrip("#").strip()
+        worktree = worktrees_dir / display_id
+        if not (worktree / "openspec" / "changes" / change).is_dir():
+            raise FactoryError(
+                f"planning worktree #{display_id} does not contain openspec/changes/{change}"
+            )
+        return worktree, display_id if display_id.isdigit() else None
+    matches: list[Path] = []
+    if worktrees_dir.exists():
+        matches = sorted(
+            path
+            for path in worktrees_dir.iterdir()
+            if path.is_dir() and (path / "openspec" / "changes" / change).is_dir()
+        )
+    if not matches:
+        raise FactoryError(
+            f"no planning worktree contains openspec/changes/{change} under {worktrees_dir}. "
+            "If the change is already committed on the integration branch, run factory lint/start."
+        )
+    if len(matches) > 1:
+        listed = ", ".join(f"#{path.name}" for path in matches)
+        raise FactoryError(
+            f"multiple worktrees contain openspec/changes/{change} ({listed}); "
+            "pass --task-id to choose the planning card"
+        )
+    worktree = matches[0]
+    display_id = worktree.name if worktree.name.isdigit() else None
+    return worktree, display_id
+
+
+def cmd_approve_plan(args: argparse.Namespace) -> int:
+    root = resolve_root(args)
+    change = args.change
+    worktree, display_id = _find_planning_worktree(root, change, args.task_id)
+    base_branch = args.branch or default_integration_branch(root)
+
+    lint_result = lint_tasks.lint_file(worktree / "openspec" / "changes" / change / "tasks.md")
+    if not lint_result.ok:
+        raise FactoryError(lint_tasks.format_result(lint_result))
+
+    validation = run_cmd(
+        ["openspec", "validate", change, "--strict"],
+        cwd=worktree,
+        check=False,
+    )
+    if validation.returncode != 0:
+        detail = (validation.stderr or validation.stdout or "").strip()
+        raise FactoryError(f"OpenSpec validation failed for {change}: {detail}")
+
+    changed_paths = _git_status_paths(worktree)
+    outside = [
+        rel for rel in changed_paths if not _planning_change_allowed(rel, change)
+    ]
+    if outside:
+        listed = ", ".join(sorted(outside)[:10])
+        raise FactoryError(
+            f"planning worktree {worktree} has changes outside planning scope: {listed}. "
+            "Move or remove those changes before approving the plan."
+        )
+
+    branch = run_cmd(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=worktree
+    ).stdout.strip()
+    if not branch or branch == "HEAD" or branch == base_branch:
+        raise FactoryError(
+            f"planning worktree {worktree} is not on a planning branch "
+            f"(found '{branch or 'detached HEAD'}'); expected a branch ahead of {base_branch}"
+        )
+
+    if changed_paths:
+        run_cmd(["git", "add", "-A"], cwd=worktree)
+        message = args.message or f"Add OpenSpec change {change}"
+        run_cmd(["git", "commit", "-m", message], cwd=worktree)
+
+    ahead = int(
+        run_cmd(
+            ["git", "rev-list", "--count", f"{base_branch}..{branch}"],
+            cwd=worktree,
+        ).stdout.strip()
+        or "0"
+    )
+    if ahead == 0:
+        raise FactoryError(
+            f"planning branch '{branch}' has no commits ahead of '{base_branch}'; nothing to merge"
+        )
+
+    if git_worktree_dirty(root):
+        raise FactoryError(
+            f"repository root {root} has uncommitted tracked changes; commit or stash them "
+            f"before approving change {change}"
+        )
+    current = run_cmd(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root
+    ).stdout.strip()
+    if current != base_branch:
+        raise FactoryError(
+            f"repository root is on branch '{current}'; switch to '{base_branch}' "
+            f"before approving change {change}"
+        )
+
+    merge = run_cmd(["git", "merge", "--ff-only", branch], cwd=root, check=False)
+    merge_note = "fast-forward"
+    if merge.returncode != 0:
+        merge = run_cmd(
+            ["git", "merge", "--no-ff", branch, "-m", f"Merge plan {change}"],
+            cwd=root,
+            check=False,
+        )
+        merge_note = "merge commit"
+        if merge.returncode != 0:
+            run_cmd(["git", "merge", "--abort"], cwd=root, check=False)
+            detail = (merge.stderr or merge.stdout or "").strip()
+            raise FactoryError(
+                f"merge conflict approving change {change} ({branch} into {base_branch}); "
+                f"resolve it manually and rerun factory approve-plan: {detail}"
+            )
+
+    print(
+        f"Approved planning change '{change}' into {base_branch} ({merge_note}, "
+        f"commit {message if changed_paths else branch})."
+    )
+
+    if args.no_move:
+        if display_id:
+            print(
+                f"Card #{display_id} was left in Plan Approval; drag it to Done in Kangentic."
+            )
+    elif display_id:
+        client = KangenticClient(root)
+        try:
+            moved = client.call(
+                "kangentic_move_task", {"taskId": display_id, "column": "Done"}
+            )
+            print((moved or f"Moved #{display_id} to Done.").strip())
+        except McpError as exc:
+            print(
+                f"warning: merged the plan but could not move card #{display_id} to Done: {exc}. "
+                "Drag it to Done in Kangentic to clean up the planning worktree.",
+                file=sys.stderr,
+            )
+    else:
+        print(
+            "Planning worktree has no numeric card id; drag its card to Done in Kangentic."
+        )
+
+    print(f"Next: python3 factory/bin/factory start {change}")
+    return 0
 
 
 def cmd_lint(args: argparse.Namespace) -> int:
@@ -1410,6 +1620,22 @@ def build_parser() -> argparse.ArgumentParser:
     lint_parser.add_argument("--all", action="store_true", help="Lint every active change")
     lint_parser.add_argument("--json", action="store_true", help="Print JSON")
     lint_parser.set_defaults(func=cmd_lint)
+
+    approve_parser = subparsers.add_parser(
+        "approve-plan",
+        help="Validate, commit and merge an approved planning worktree change, then move its card to Done",
+    )
+    add_root(approve_parser)
+    approve_parser.add_argument("change", help="OpenSpec change name")
+    approve_parser.add_argument(
+        "--task-id", help="Planning card display id (default: discovered from .kangentic/worktrees)"
+    )
+    approve_parser.add_argument("--branch", help="Integration branch override")
+    approve_parser.add_argument("--message", help="Commit message for uncommitted planning artifacts")
+    approve_parser.add_argument(
+        "--no-move", action="store_true", help="Merge only; leave the planning card for manual drag"
+    )
+    approve_parser.set_defaults(func=cmd_approve_plan)
 
     start_parser = subparsers.add_parser(
         "start", help="Create and start a Kangentic workflow deterministically from tasks.md"

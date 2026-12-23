@@ -42,7 +42,11 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 
 ## Recommended automated change flow
 
-1. **Plan on the board (human + agents):** create a card in To Do, move it to Architect, let Spec Review run, then approve it at Plan Approval. Spec Review receives its prompt from its On-enter automation. Review the OpenSpec change, commit/merge it on the integration branch (`main`), then drag the planning card to Done.
+1. **Plan and approve on the board (human + agents):** create a card in To Do, move it to Architect, let Spec Review run, then approve it at Plan Approval. Spec Review receives its prompt from its On-enter automation. Review the OpenSpec change, then run:
+   ```bash
+   factory approve-plan <change>
+   ```
+   It validates and lints the planning worktree, commits its OpenSpec change, merges it into the integration branch (`main`) and moves the planning card to Done. Use `--no-move` to leave the card for a manual drag, or `--task-id ID` if more than one worktree contains the change.
 2. **Lint and preflight:**
    ```bash
    factory doctor
