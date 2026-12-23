@@ -504,8 +504,8 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
       <div class="step">
         <span class="step-num" aria-hidden="true"></span>
         <div>
-          <h3>Watch, auto-nudge and merge</h3>
-          <p>Run the watcher in a terminal. It prints card moves, auto-nudges fresh Executing/Verify sessions that sit at zero tool calls after 45 seconds, commits each task worktree and merges it into the integration branch.</p>
+          <h3>Watch, merge and fallback nudge</h3>
+          <p>Run the watcher in a terminal. It prints card moves, commits each task worktree when it reaches Ready to Merge and merges it into the integration branch. It also keeps a <strong>fallback nudge</strong>: if an Executing/Verify session still sits at zero tool calls after 45 seconds, it sends the role prompt. With the On-enter prompts above, a normal run should show <strong>no nudge messages</strong>; any nudge line means prompt delivery needs investigation.</p>
           <pre><code>python3 factory/bin/factory watch &lt;change-name&gt; --auto-merge</code></pre>
           <div class="callout"><strong>Owner action:</strong> when a card reaches <strong>Ready to Merge</strong>, drag it to <strong>Done</strong> in Kangentic. Kangentic only allows the owner to make that move; the watcher prints the card number and keeps polling. Dependent tasks start automatically once their blockers are Done.</div>
           <p>Do not pause/resume the workflow as a workaround; the CLI never pauses or resumes it. Use <code>factory merge-task &lt;id&gt;</code> to recover one card after resolving a merge conflict.</p>
@@ -530,7 +530,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
     <div class="panel">
       <h3>Kangentic notes carried by the template</h3>
       <ul>
-        <li><strong>Spec Review and Verify prompts:</strong> these columns send their role prompt from an <strong>On task enter → Send message</strong> automation and disable the built-in first message, because <code>firstMessage</code> only fires for a task’s first agent and is skipped when a card enters from Architect or Executing. Keep that On-enter row when editing columns. <code>factory watch</code> still auto-nudges zero-tool-call Executing/Verify sessions after <code>--nudge-after</code> seconds (default 45) as a safety net; if a session still sits idle, verify the On-enter row and the reviewer’s actual OpenCode session and model, not just <code>applied_model</code>.</li>
+        <li><strong>Spec Review and Verify prompts:</strong> these columns send their role prompt from an <strong>On task enter → Send message</strong> automation and disable the built-in first message, because <code>firstMessage</code> only fires for a task’s first agent and is skipped when a card enters from Architect or Executing. Keep that On-enter row when editing columns. <code>factory watch</code> still keeps a fallback nudge for Executing/Verify sessions at zero tool calls after <code>--nudge-after</code> seconds (default 45), but a normal run should show <strong>no nudge messages</strong>; any nudge is a prompt-delivery warning. If a session still sits idle, verify the On-enter row and the reviewer’s actual OpenCode session and model, not just <code>applied_model</code>.</li>
         <li><strong>Model overrides:</strong> the shipped recipe sets no <code>modelOverride</code>; columns inherit the host's OpenCode default. Add role-specific overrides in <code>kangentic.json</code> or a local recipe, and verify the actual OpenCode session/model: some provider/model IDs can be recorded without reaching the session.</li>
         <li><strong>Task card locking:</strong> Kangentic MCP refuses Done moves for workflow cards, even while paused. Only the owner drags them Done. Do not pause/resume: v0.74.0 Resume can spawn sessions in columns with <code>autoSpawn: false</code> on the app default model.</li>
         <li><strong>Archive:</strong> the Workflow agent does not create a terminal integration task; <code>factory finish</code> performs that step on the integration branch. The Archive column remains available for a future project-placed agent.</li>
@@ -550,7 +550,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
             <tr><td><code>factory doctor</code></td><td>Checks overlay files, board recipe, optional global agents, active tasks and MCP reachability.</td></tr>
             <tr><td><code>factory lint [&lt;change&gt;|--all]</code></td><td>Validates task IDs, required metadata, cycles, file overlaps and the three-file limit.</td></tr>
             <tr><td><code>factory start &lt;change&gt;</code></td><td>Deterministically creates and starts the Kangentic workflow from <code>tasks.md</code>.</td></tr>
-            <tr><td><code>factory watch &lt;change&gt; --auto-merge</code></td><td>Nudges stalled sessions, commits and merges task worktrees; leaves Ready-to-Merge cards for the owner to drag Done.</td></tr>
+            <tr><td><code>factory watch &lt;change&gt; --auto-merge</code></td><td>Commits and merges task worktrees; fallback-nudges stalled sessions (expected not to fire with On-enter prompts); leaves Ready-to-Merge cards for the owner to drag Done.</td></tr>
             <tr><td><code>factory merge-task &lt;id&gt;</code></td><td>Merges one task worktree after a manual recovery; reports if the card still needs a Done drag.</td></tr>
             <tr><td><code>factory finish &lt;change&gt;</code></td><td>Ticks tasks, validates strictly, archives, syncs living specs and commits the archive.</td></tr>
             <tr><td><code>./bin/factory init &lt;path&gt;</code></td><td>Workspace command: applies the template overlay to a repository.</td></tr>
