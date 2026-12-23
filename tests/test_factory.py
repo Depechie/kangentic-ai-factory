@@ -494,6 +494,28 @@ class AutomationLoopTests(unittest.TestCase):
             fake.close()
 
 
+class BoardRecipeTests(unittest.TestCase):
+    def test_reviewer_columns_prompt_on_enter_instead_of_first_message(self):
+        recipe = json.loads(
+            (TEMPLATE / "factory" / "board.recipe.json").read_text(encoding="utf-8")
+        )
+        columns = {column["name"]: column for column in recipe["columns"]}
+        for name in ("Spec Review", "Verify"):
+            automations = columns[name]["automations"]
+            self.assertFalse(automations["firstMessage"]["enabled"])
+            on_enter = automations["onEnter"]
+            self.assertEqual(len(on_enter), 1)
+            self.assertEqual(on_enter[0]["type"], "send_message")
+            self.assertEqual(on_enter[0]["mode"], "immediate")
+            self.assertEqual(
+                on_enter[0]["message"], automations["firstMessage"]["message"]
+            )
+        for name in ("Architect", "Executing"):
+            automations = columns[name]["automations"]
+            self.assertNotIn("enabled", automations["firstMessage"])
+            self.assertNotIn("onEnter", automations)
+
+
 class InitSyncTests(unittest.TestCase):
     def test_init_copy_and_sync_three_way(self):
         with tempfile.TemporaryDirectory() as tmp:

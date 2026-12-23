@@ -335,7 +335,7 @@
           <a class="active" href="setup.html">Setup guide</a>
           <a href="https://github.com/Depechie/kangentic-ai-factory/blob/main/README.md">README</a>
         </nav>
-        <span class="status">Template 0.2.3 · Kangentic 0.74.0</span>
+        <span class="status">Template 0.2.4 · Kangentic 0.74.0</span>
         <a class="github-link" href="https://github.com/Depechie/kangentic-ai-factory" aria-label="View source on GitHub" title="View source on GitHub">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           <span>GitHub</span>
@@ -485,7 +485,7 @@
         <div>
           <h3>Plan and approve the OpenSpec change</h3>
           <p>Create a card in <strong>To Do</strong> with the feature request and scope, then move it to <strong>Architect</strong>. The Architect writes the OpenSpec change under <code>openspec/changes/&lt;change-name&gt;/</code>; Spec Review checks it independently.</p>
-          <div class="callout"><strong>Fresh-spawn note:</strong> in Kangentic v0.74.0 a planning-card Spec Review session can spawn empty. Send it one manual review prompt if it sits with no tool calls.</div>
+          <div class="callout"><strong>Prompt delivery note:</strong> Spec Review and Verify use an <strong>On task enter → Send message</strong> automation with the built-in first message disabled, so entering from Architect or Executing still receives the role prompt. If a fresh session sits idle, check that On-enter row.</div>
           <p>At <strong>Plan Approval</strong>, read <code>proposal.md</code>, <code>design.md</code>, <code>specs/.../spec.md</code> and <code>tasks.md</code>. Check that each task has <code>description</code>, <code>files</code> (≤3), <code>verify</code> and <code>depends-on</code>, then lint and commit the change on the main branch before dragging the planning card to <strong>Done</strong>.</p>
           <pre><code>python3 factory/bin/factory lint &lt;change-name&gt;</code></pre>
         </div>
@@ -530,7 +530,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
     <div class="panel">
       <h3>Kangentic notes carried by the template</h3>
       <ul>
-        <li><strong>Fresh-reviewer spawn gap:</strong> fresh Verify sessions can sit at zero tool calls. <code>factory watch</code> nudges Executing/Verify sessions after <code>--nudge-after</code> seconds (default 45); planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session and model, not just <code>applied_model</code>.</li>
+        <li><strong>Spec Review and Verify prompts:</strong> these columns send their role prompt from an <strong>On task enter → Send message</strong> automation and disable the built-in first message, because <code>firstMessage</code> only fires for a task’s first agent and is skipped when a card enters from Architect or Executing. Keep that On-enter row when editing columns. <code>factory watch</code> still auto-nudges zero-tool-call Executing/Verify sessions after <code>--nudge-after</code> seconds (default 45) as a safety net; if a session still sits idle, verify the On-enter row and the reviewer’s actual OpenCode session and model, not just <code>applied_model</code>.</li>
         <li><strong>Model overrides:</strong> the shipped recipe sets no <code>modelOverride</code>; columns inherit the host's OpenCode default. Add role-specific overrides in <code>kangentic.json</code> or a local recipe, and verify the actual OpenCode session/model: some provider/model IDs can be recorded without reaching the session.</li>
         <li><strong>Task card locking:</strong> Kangentic MCP refuses Done moves for workflow cards, even while paused. Only the owner drags them Done. Do not pause/resume: v0.74.0 Resume can spawn sessions in columns with <code>autoSpawn: false</code> on the app default model.</li>
         <li><strong>Archive:</strong> the Workflow agent does not create a terminal integration task; <code>factory finish</code> performs that step on the integration branch. The Archive column remains available for a future project-placed agent.</li>

@@ -58,8 +58,17 @@
       "sessionSpawnStrategy": "always_spawn_new",
       "automations": {
         "firstMessage": {
-          "message": "You are the AI Factory Spec Reviewer for this card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Review the active OpenSpec change under openspec/changes/ that responds to this card (use the card title and description to identify it) and every planning artifact in it. Check that requirements are testable, the design addresses the cause, and tasks.md follows the task contract. Read-only; do not edit files or run tests.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line."
+          "message": "You are the AI Factory Spec Reviewer for this card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Review the active OpenSpec change under openspec/changes/ that responds to this card (use the card title and description to identify it) and every planning artifact in it. Check that requirements are testable, the design addresses the cause, and tasks.md follows the task contract. Read-only; do not edit files or run tests.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line.",
+          "enabled": false
         },
+        "onEnter": [
+          {
+            "name": "Message",
+            "type": "send_message",
+            "message": "You are the AI Factory Spec Reviewer for this card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Review the active OpenSpec change under openspec/changes/ that responds to this card (use the card title and description to identify it) and every planning artifact in it. Check that requirements are testable, the design addresses the cause, and tasks.md follows the task contract. Read-only; do not edit files or run tests.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line.",
+            "mode": "immediate"
+          }
+        ],
         "onTurnEnd": [
           {
             "name": "Return to Architect with review",
@@ -150,8 +159,17 @@
       "sessionSpawnStrategy": "always_spawn_new",
       "automations": {
         "firstMessage": {
-          "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line."
+          "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line.",
+          "enabled": false
         },
+        "onEnter": [
+          {
+            "name": "Message",
+            "type": "send_message",
+            "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line.",
+            "mode": "immediate"
+          }
+        ],
         "onTurnEnd": [
           {
             "name": "Return to developer with verdict",

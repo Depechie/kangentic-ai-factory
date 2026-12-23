@@ -42,7 +42,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 
 ## Recommended automated change flow
 
-1. **Plan on the board (human + agents):** create a card in To Do, move it to Architect, let Spec Review run, then approve it at Plan Approval. If a fresh Spec Review session spawns empty, send it one manual review prompt. Review the OpenSpec change, commit/merge it on the integration branch (`main`), then drag the planning card to Done.
+1. **Plan on the board (human + agents):** create a card in To Do, move it to Architect, let Spec Review run, then approve it at Plan Approval. Spec Review receives its prompt from its On-enter automation. Review the OpenSpec change, commit/merge it on the integration branch (`main`), then drag the planning card to Done.
 2. **Lint and preflight:**
    ```bash
    factory doctor
@@ -67,7 +67,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 
 ## Kangentic v0.74.0 notes and workarounds
 
-- **Fresh-reviewer spawn gap:** a fresh Spec Review spawn can still need a manual MCP prompt, and fresh Verify sessions can sit with zero tool calls. `factory watch` auto-nudges zero-tool-call Executing/Verify sessions after `--nudge-after` seconds (default 45). Planning-card Spec Review sessions are outside a workflow, so prompt them manually if they spawn empty. Verify the reviewer's actual OpenCode session/model, not just `applied_model`.
+- **Spec Review and Verify prompts:** these columns deliver their role prompt from an **On task enter → Send message** automation and disable the built-in **Send first message** row. Kangentic only sends `firstMessage` to a task's first agent (created in the column or moved in from To Do), so it is skipped when a card enters Spec Review from Architect or Verify from Executing. Keep the On-enter prompt when editing columns. `factory watch` still auto-nudges zero-tool-call Executing/Verify sessions after `--nudge-after` seconds (default 45) as a safety net; if a session still sits idle, check its On-enter row and the actual OpenCode session/model, not just `applied_model`.
 - **Model overrides:** the shipped recipe sets no `modelOverride`; columns inherit the host's OpenCode default. Add `modelOverride` / `effortOverride` in `kangentic.json` or use `local/board.recipe.json` for machine-specific choices. Verify the actual OpenCode session/model, since some provider/model IDs can be recorded in `applied_model` without reaching the session.
 - **Task card locking and pause/resume:** Kangentic MCP refuses to move workflow cards to Done, including while paused; only the owner can drag them Done in the app. Do **not** pause/resume a workflow as a workaround: in v0.74.0 Resume spawns new sessions for suspended agents even in columns with `autoSpawn: false` (Ready to Merge), which then fall back to the app's default model. `factory watch --auto-merge` merges worktrees, prints which cards need the owner drag and never pauses/resumes. `factory merge-task <task-id>` does the same for one card.
 - **Archive:** the Workflow agent does not create a terminal Integration & Archive task; `factory finish` is that integration step on the integration branch. The Archive column stays available for a future project-placed integration agent.
