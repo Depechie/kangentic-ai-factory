@@ -668,6 +668,25 @@ class BoardRecipeTests(unittest.TestCase):
             self.assertNotIn("onEnter", automations)
 
 
+class OpenCodeGuardTests(unittest.TestCase):
+    def test_models_fetch_guard_values(self):
+        for value in ("1", "true", "TRUE", " true "):
+            self.assertTrue(
+                factory_cli._opencode_models_fetch_disabled(
+                    {"OPENCODE_DISABLE_MODELS_FETCH": value}
+                ),
+                value,
+            )
+        for value in ("", "0", "false", "no"):
+            self.assertFalse(
+                factory_cli._opencode_models_fetch_disabled(
+                    {"OPENCODE_DISABLE_MODELS_FETCH": value}
+                ),
+                value,
+            )
+        self.assertFalse(factory_cli._opencode_models_fetch_disabled({}))
+
+
 class InitSyncTests(unittest.TestCase):
     def test_init_copy_and_sync_three_way(self):
         with tempfile.TemporaryDirectory() as tmp:

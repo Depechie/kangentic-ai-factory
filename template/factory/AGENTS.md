@@ -84,7 +84,7 @@ Planning artifacts must exist on the integration branch before implementation st
 
 `factory/bin/factory` (on PATH as `factory` or invoked as `python3 factory/bin/factory ...`) wraps the repetitive orchestration:
 
-- `factory doctor` — checks overlay files, board recipe, global Kangentic settings, MCP reachability and active `tasks.md` files.
+- `factory doctor` — checks overlay files, board recipe, global Kangentic settings, OpenCode startup guard, MCP reachability and active `tasks.md` files.
 - `factory lint <change>` — validates task IDs, metadata, cycles, file overlaps and the three-file limit.
 - `factory approve-plan <change>` — validates and lints the approved planning worktree, commits its OpenSpec change, merges it into the integration branch and moves the planning card to Done (`--no-move` leaves the card for a manual drag; `--task-id` selects a worktree if more than one contains the change).
 - `factory start <change>` — deterministically turns the approved `tasks.md` into a Kangentic workflow (one card per unchecked task, `waitsFor` links, `Executing -> Verify -> Ready to Merge`) and starts it. Add `--dry-run` to inspect the payload or `--no-start` to review the canvas first.

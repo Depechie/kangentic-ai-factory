@@ -2,7 +2,7 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.5`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+Status: template overlay and automation CLI prepared (factory `0.2.6`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
 
 **Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
@@ -13,9 +13,9 @@ Status: template overlay and automation CLI prepared (factory `0.2.5`, Kangentic
 - `factory/AGENTS.md` — role/write-scope/status contract plus factory CLI guide.
 - `factory/board.recipe.json` — nine-column Kangentic board recipe with human gates; model-neutral so columns inherit the host's OpenCode defaults.
 - `factory/workflow-brief.md` — manual Workflows-page fallback; normally replaced by `factory start`.
-- `factory/setup.md` — Kangentic global settings, first-open notes, v0.74.0 workarounds and the automated change flow.
+- `factory/setup.md` — host startup guard, Kangentic global settings, first-open notes, v0.74.0 workarounds and the automated change flow.
 - `factory/bin/factory` — project CLI:
-  - `factory doctor` checks overlay files, board recipe, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
+  - `factory doctor` checks overlay files, board recipe, OpenCode startup guard, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
   - `factory lint [<change>|--all]` validates task IDs, metadata, cycles, file overlaps and the three-file limit.
   - `factory approve-plan <change>` validates and lints the approved planning worktree, commits and merges its change into the integration branch and moves the planning card to Done (`--no-move` leaves the card to drag manually).
   - `factory start <change>` deterministically parses `tasks.md`, creates the planned Kangentic workflow through MCP (one card per unchecked task, `waitsFor` links from `depends-on`, `Executing -> Verify -> Ready to Merge`) and starts it. `--dry-run` / `--no-start` inspect without starting.
@@ -42,6 +42,18 @@ Ownership classes are in `ownership.json`:
 - **upstream-owned** — upstream skills, schema and specialist agents; unchanged files replace, locally edited files 3-way merge.
 - **shared-patched** — `AGENTS.md`, `openspec/config.yaml`, `opencode.json`; 3-way merge, conflicts write `*.factory-new` and return nonzero.
 - **project-owned** — `adr/`, `openspec/changes/`, `openspec/specs/`, `.factory/**`, `kangentic.json`; never overwritten.
+
+## Host prerequisite: OpenCode startup guard
+
+With OpenCode 2.6.6, a new session can be created before the standalone server finishes loading provider/model config. OpenCode then saves its built-in free fallback model, and Kangentic's resume path reuses that saved model instead of re-applying the column override. Set this in the shell environment Kangentic inherits **before launching Kangentic**:
+
+```bash
+# macOS
+echo 'export OPENCODE_DISABLE_MODELS_FETCH=1' >> ~/.zshenv
+launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1
+```
+
+On Linux/WSL, add the same `export` to `~/.zshenv` or the shell profile used to launch the desktop session, then restart Kangentic and use a new terminal. The template cannot set a machine's user environment automatically; `factory init` and `factory doctor` warn when the guard is missing. Always verify the actual OpenCode session model, not only `applied_model`.
 
 ## Local model preferences
 

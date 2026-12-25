@@ -1054,6 +1054,21 @@ def _doctor_line(results: list[tuple[str, str]], level: str, message: str) -> No
     print(f"[{level}] {message}")
 
 
+def _opencode_models_fetch_disabled(env: dict[str, str] | None = None) -> bool:
+    value = (env if env is not None else os.environ).get(
+        "OPENCODE_DISABLE_MODELS_FETCH", ""
+    )
+    return value.strip().lower() in {"1", "true"}
+
+
+OPENCODE_FETCH_GUARD_HINT = (
+    "OpenCode startup guard missing: set `export OPENCODE_DISABLE_MODELS_FETCH=1` "
+    "in ~/.zshenv (macOS also `launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1`) "
+    "and restart Kangentic; OpenCode 2.6.6 can otherwise create a new session "
+    "on its free fallback model before model config loads"
+)
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     root = resolve_root(args)
     results: list[tuple[str, str]] = []
@@ -1093,6 +1108,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             _doctor_line(results, "PASS", f"{command} found at {path}")
         else:
             _doctor_line(results, "FAIL", f"{command} not found on PATH")
+
+    if _opencode_models_fetch_disabled():
+        _doctor_line(
+            results,
+            "PASS",
+            "OpenCode startup guard enabled (OPENCODE_DISABLE_MODELS_FETCH=1)",
+        )
+    else:
+        _doctor_line(results, "WARN", OPENCODE_FETCH_GUARD_HINT)
 
     recipe_path = root / "factory" / "board.recipe.json"
     if recipe_path.exists():
@@ -1441,6 +1465,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         "Next: edit AGENTS.md / openspec/config.yaml / opencode.json placeholders for the project, "
         "then run `factory doctor`."
     )
+    if not _opencode_models_fetch_disabled():
+        print(f"Host prerequisite: {OPENCODE_FETCH_GUARD_HINT}.")
     return 0
 
 
