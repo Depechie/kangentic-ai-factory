@@ -335,7 +335,7 @@
           <a class="active" href="setup.html">Setup guide</a>
           <a href="https://github.com/Depechie/kangentic-ai-factory/blob/main/README.md">README</a>
         </nav>
-        <span class="status">Template 0.2.7 · Kangentic 0.74.0</span>
+        <span class="status">Template 0.2.8 · Kangentic 0.75.0</span>
         <a class="github-link" href="https://github.com/Depechie/kangentic-ai-factory" aria-label="View source on GitHub" title="View source on GitHub">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           <span>GitHub</span>
@@ -368,9 +368,9 @@
     <div class="panel">
       <h3>What you need on the machine</h3>
       <ul>
-        <li><strong>Kangentic desktop app</strong> — tested against v0.74.0.</li>
+        <li><strong>Kangentic desktop app</strong> — tested against v0.75.0.</li>
         <li><strong>OpenSpec CLI</strong> — <code>openspec</code> on <code>PATH</code>; 2.4.1 tested.</li>
-        <li><strong>Git, OpenCode and your project toolchain</strong> — tests, analyzer and build commands for the app being changed.</li>
+        <li><strong>Git, OpenCode and your project toolchain</strong> — OpenCode 2.6.7 tested with the CLI guard wrapper; tests, analyzer and build commands for the app being changed.</li>
         <li><strong>Model access</strong> — the board recipe is model-neutral: auto-spawn columns use the host's configured OpenCode default. To pin role-specific models, set <code>modelOverride</code> in <code>kangentic.json</code> or use a gitignored <code>local/board.recipe.json</code> in the template workspace.</li>
         <li><strong>OpenCode CLI guard wrapper</strong> — install <code>factory/scripts/opencode_guard.py</code> as a host executable and point Kangentic at it. It pre-creates each new session with the configured model so OpenCode's startup race cannot save the built-in free fallback model. The shell fetch flag alone is not sufficient.</li>
       </ul>
@@ -532,7 +532,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
 
     <div class="section-head" id="notes">
       <h2>05 / Known workarounds</h2>
-      <span>Kangentic v0.74.0 / OpenCode 2.6.x</span>
+      <span>Kangentic v0.75.0 / OpenCode 2.6.7</span>
     </div>
     <div class="panel">
       <h3>Kangentic notes carried by the template</h3>
@@ -540,7 +540,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
         <li><strong>OpenCode startup model race:</strong> without the CLI guard wrapper above, a fresh session can be created before provider/model config finishes loading and silently save OpenCode's built-in free model. Kangentic's resume path then omits the model override and reuses that saved model, so the wrong model sticks to every retry. Install <code>factory/scripts/opencode_guard.py</code> as Kangentic's OpenCode CLI path, restart Kangentic, confirm the guard with <code>factory doctor</code>, and verify the actual OpenCode session model; repair or restart any session already saved on the free model. <code>OPENCODE_DISABLE_MODELS_FETCH=1</code> alone does not close the race.</li>
         <li><strong>Spec Review and Verify prompts:</strong> these columns send their role prompt from an <strong>On task enter → Send message</strong> automation and disable the built-in first message, because <code>firstMessage</code> only fires for a task’s first agent and is skipped when a card enters from Architect or Executing. Keep that On-enter row when editing columns. <code>factory watch</code> still keeps a fallback nudge for Executing/Verify sessions at zero tool calls after <code>--nudge-after</code> seconds (default 45), but a normal run should show <strong>no nudge messages</strong>; any nudge is a prompt-delivery warning. If a session still sits idle, verify the On-enter row and the reviewer’s actual OpenCode session and model, not just <code>applied_model</code>.</li>
         <li><strong>Model overrides:</strong> the shipped recipe sets no <code>modelOverride</code>; columns inherit the host's OpenCode default. Add role-specific overrides in <code>kangentic.json</code> or a local recipe, and verify the actual OpenCode session/model: some provider/model IDs can be recorded without reaching the session.</li>
-        <li><strong>Task card locking:</strong> Kangentic MCP refuses Done moves for workflow cards, even while paused. Only the owner drags them Done. Do not pause/resume: v0.74.0 Resume can spawn sessions in columns with <code>autoSpawn: false</code> on the app default model.</li>
+        <li><strong>Task card locking:</strong> Kangentic MCP refuses Done moves for workflow cards; only the owner drags them Done. The v0.74.0 Resume bug that started agents in <code>autoSpawn: false</code> columns was fixed in v0.75.0 (<a href="https://github.com/Kangentic/kangentic/issues/1345">#1345</a>), but the CLI still never pauses/resumes and leaves the Done drag to the owner.</li>
         <li><strong>Archive:</strong> the Workflow agent does not create a terminal integration task; <code>factory finish</code> performs that step on the integration branch. The Archive column remains available for a future project-placed agent.</li>
         <li><strong>Global settings:</strong> Workflow and Automation agents are optional and machine-wide; they live in Kangentic's app config, not the repository. They are only needed for manual Workflows-page planning and Agent-evaluation automation conditions respectively; <code>factory doctor</code> reports them informationally when unset.</li>
       </ul>

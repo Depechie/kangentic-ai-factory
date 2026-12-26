@@ -2,7 +2,7 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.7`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+Status: template overlay and automation CLI prepared (factory `0.2.8`, Kangentic tested `v0.75.0`, OpenCode `2.6.7` tested, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
 
 **Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
@@ -13,7 +13,7 @@ Status: template overlay and automation CLI prepared (factory `0.2.7`, Kangentic
 - `factory/AGENTS.md` — role/write-scope/status contract plus factory CLI guide.
 - `factory/board.recipe.json` — nine-column Kangentic board recipe with human gates; model-neutral so columns inherit the host's OpenCode defaults.
 - `factory/workflow-brief.md` — manual Workflows-page fallback; normally replaced by `factory start`.
-- `factory/setup.md` — OpenCode CLI guard wrapper, host setup, Kangentic global settings, first-open notes, v0.74.0 workarounds and the automated change flow.
+- `factory/setup.md` — OpenCode CLI guard wrapper, host setup, Kangentic global settings, first-open notes, v0.75.0 workarounds and the automated change flow.
 - `factory/bin/factory` — project CLI:
   - `factory doctor` checks overlay files, board recipe, OpenCode CLI guard wrapper, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
   - `factory lint [<change>|--all]` validates task IDs, metadata, cycles, file overlaps and the three-file limit.
@@ -46,7 +46,7 @@ Ownership classes are in `ownership.json`:
 
 ## Host prerequisite: OpenCode CLI guard wrapper
 
-OpenCode 2.6.x can create a fresh standalone session before its provider/model catalog finishes loading. It then saves the built-in free fallback model, and Kangentic's resume path omits the model override, so the wrong model sticks to every later turn. `OPENCODE_DISABLE_MODELS_FETCH=1` speeds startup but **does not close this race**.
+OpenCode 2.6.x (2.6.7 tested) can create a fresh standalone session before its provider/model catalog finishes loading. It then saves the built-in free fallback model, and Kangentic's resume path omits the model override, so the wrong model sticks to every later turn. `OPENCODE_DISABLE_MODELS_FETCH=1` speeds startup but **does not close this race**.
 
 The template ships `factory/scripts/opencode_guard.py`. It pre-creates the new session with the model from `OPENCODE_CONFIG_CONTENT` through OpenCode's background API before exec'ing the real CLI; resumes are unchanged. Install it on each machine and point Kangentic at it:
 
