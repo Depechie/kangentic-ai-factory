@@ -686,6 +686,30 @@ class OpenCodeGuardTests(unittest.TestCase):
             )
         self.assertFalse(factory_cli._opencode_models_fetch_disabled({}))
 
+    def test_guard_wrapper_config_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wrapper = root / "opencode-guard"
+            wrapper.write_text(
+                "#!/usr/bin/env python3\n# opencode-guard-v1\n", encoding="utf-8"
+            )
+            config = root / "config.json"
+            config.write_text(
+                json.dumps({"agent": {"cliPaths": {"opencode": str(wrapper)}}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                factory_cli._opencode_guard_configured(config), (True, str(wrapper))
+            )
+            wrapper.write_text("#!/bin/sh\nexec opencode \"$@\"\n", encoding="utf-8")
+            ok, detail = factory_cli._opencode_guard_configured(config)
+            self.assertFalse(ok)
+            self.assertIn("not the guard wrapper", detail)
+            config.write_text(json.dumps({"agent": {"cliPaths": {}}}), encoding="utf-8")
+            ok, detail = factory_cli._opencode_guard_configured(config)
+            self.assertFalse(ok)
+            self.assertIn("not set", detail)
+
 
 class InitSyncTests(unittest.TestCase):
     def test_init_copy_and_sync_three_way(self):

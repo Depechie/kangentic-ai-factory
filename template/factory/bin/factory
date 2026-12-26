@@ -1062,11 +1062,41 @@ def _opencode_models_fetch_disabled(env: dict[str, str] | None = None) -> bool:
 
 
 OPENCODE_FETCH_GUARD_HINT = (
-    "OpenCode startup guard missing: set `export OPENCODE_DISABLE_MODELS_FETCH=1` "
-    "in ~/.zshenv (macOS also `launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1`) "
-    "and restart Kangentic; OpenCode 2.6.6 can otherwise create a new session "
-    "on its free fallback model before model config loads"
+    "OpenCode CLI guard wrapper not configured; install factory/scripts/opencode_guard.py "
+    "and set it as Kangentic's OpenCode CLI path (Settings > Agents, or "
+    "agent.cliPaths.opencode in the global Kangentic config), then restart Kangentic. "
+    "OPENCODE_DISABLE_MODELS_FETCH=1 alone does not close the startup race."
 )
+OPENCODE_GUARD_MARKER = "opencode-guard-v1"
+
+
+def _kangentic_global_config_path() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Kangentic" / "config.json"
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        return (Path(appdata) if appdata else Path.home()) / "Kangentic" / "config.json"
+    return Path.home() / ".config" / "Kangentic" / "config.json"
+
+
+def _opencode_guard_configured(config_path: Path | None = None) -> tuple[bool, str]:
+    path = config_path or _kangentic_global_config_path()
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False, f"cannot read Kangentic global config at {path}"
+    cli_paths = (config.get("agent") or {}).get("cliPaths") or {}
+    configured = cli_paths.get("opencode") if isinstance(cli_paths, dict) else None
+    if not isinstance(configured, str) or not configured.strip():
+        return False, "agent.cliPaths.opencode is not set"
+    cli_path = Path(configured).expanduser()
+    try:
+        text = cli_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False, f"configured OpenCode CLI path not found: {cli_path}"
+    if OPENCODE_GUARD_MARKER not in text:
+        return False, f"configured OpenCode CLI path is not the guard wrapper: {cli_path}"
+    return True, str(cli_path)
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
@@ -1081,6 +1111,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "factory/setup.md",
         "factory/bin/factory",
         "factory/scripts/lint_tasks.py",
+        "factory/scripts/opencode_guard.py",
         "openspec/config.yaml",
         "openspec/schemas/intent-driven/schema.yaml",
         ".agents/agents/architect.md",
@@ -1109,14 +1140,27 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         else:
             _doctor_line(results, "FAIL", f"{command} not found on PATH")
 
+    guard_ok, guard_detail = _opencode_guard_configured()
+    if guard_ok:
+        _doctor_line(results, "PASS", f"OpenCode CLI guard wrapper configured: {guard_detail}")
+    else:
+        _doctor_line(
+            results,
+            "WARN",
+            f"{OPENCODE_FETCH_GUARD_HINT} ({guard_detail})",
+        )
     if _opencode_models_fetch_disabled():
         _doctor_line(
             results,
             "PASS",
-            "OpenCode startup guard enabled (OPENCODE_DISABLE_MODELS_FETCH=1)",
+            "OPENCODE_DISABLE_MODELS_FETCH=1 set (recommended OpenCode startup speedup)",
         )
     else:
-        _doctor_line(results, "WARN", OPENCODE_FETCH_GUARD_HINT)
+        _doctor_line(
+            results,
+            "INFO",
+            "OPENCODE_DISABLE_MODELS_FETCH=1 not set (optional; the CLI guard wrapper is the deterministic fix)",
+        )
 
     recipe_path = root / "factory" / "board.recipe.json"
     if recipe_path.exists():
@@ -1208,12 +1252,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         except json.JSONDecodeError as exc:
             _doctor_line(results, "FAIL", f"invalid .factory/lock.json: {exc}")
 
-    macOS_config = (
-        Path.home() / "Library" / "Application Support" / "Kangentic" / "config.json"
-    )
-    if macOS_config.exists():
+    kangentic_config = _kangentic_global_config_path()
+    if kangentic_config.exists():
         try:
-            config = json.loads(macOS_config.read_text(encoding="utf-8"))
+            config = json.loads(kangentic_config.read_text(encoding="utf-8"))
             workflows = config.get("workflows") or {}
             automation = config.get("automation") or {}
             if workflows.get("agent") and workflows.get("model"):
@@ -1246,7 +1288,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         _doctor_line(
             results,
             "INFO",
-            f"Kangentic global config not found at {macOS_config}; optional global agents are unset",
+            f"Kangentic global config not found at {kangentic_config}; optional global agents are unset",
         )
 
     project_mcp = root / ".kangentic" / "mcp-config.json"
@@ -1465,8 +1507,12 @@ def cmd_init(args: argparse.Namespace) -> int:
         "Next: edit AGENTS.md / openspec/config.yaml / opencode.json placeholders for the project, "
         "then run `factory doctor`."
     )
-    if not _opencode_models_fetch_disabled():
-        print(f"Host prerequisite: {OPENCODE_FETCH_GUARD_HINT}.")
+    guard_ok, _ = _opencode_guard_configured()
+    if not guard_ok:
+        print(
+            "Host prerequisite: install factory/scripts/opencode_guard.py as an executable "
+            "and set it as Kangentic's OpenCode CLI path (see factory/setup.md)."
+        )
     return 0
 
 

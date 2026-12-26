@@ -2,7 +2,7 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.6`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+Status: template overlay and automation CLI prepared (factory `0.2.7`, Kangentic tested `v0.74.0`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
 
 **Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
@@ -13,9 +13,9 @@ Status: template overlay and automation CLI prepared (factory `0.2.6`, Kangentic
 - `factory/AGENTS.md` — role/write-scope/status contract plus factory CLI guide.
 - `factory/board.recipe.json` — nine-column Kangentic board recipe with human gates; model-neutral so columns inherit the host's OpenCode defaults.
 - `factory/workflow-brief.md` — manual Workflows-page fallback; normally replaced by `factory start`.
-- `factory/setup.md` — host startup guard, Kangentic global settings, first-open notes, v0.74.0 workarounds and the automated change flow.
+- `factory/setup.md` — OpenCode CLI guard wrapper, host setup, Kangentic global settings, first-open notes, v0.74.0 workarounds and the automated change flow.
 - `factory/bin/factory` — project CLI:
-  - `factory doctor` checks overlay files, board recipe, OpenCode startup guard, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
+  - `factory doctor` checks overlay files, board recipe, OpenCode CLI guard wrapper, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
   - `factory lint [<change>|--all]` validates task IDs, metadata, cycles, file overlaps and the three-file limit.
   - `factory approve-plan <change>` validates and lints the approved planning worktree, commits and merges its change into the integration branch and moves the planning card to Done (`--no-move` leaves the card to drag manually).
   - `factory start <change>` deterministically parses `tasks.md`, creates the planned Kangentic workflow through MCP (one card per unchecked task, `waitsFor` links from `depends-on`, `Executing -> Verify -> Ready to Merge`) and starts it. `--dry-run` / `--no-start` inspect without starting.
@@ -23,6 +23,7 @@ Status: template overlay and automation CLI prepared (factory `0.2.6`, Kangentic
   - `factory merge-task <task-id>` performs the commit/merge step for one card and reports if the owner still needs to drag it to Done.
   - `factory finish <change>` ticks `tasks.md`, runs strict validation, archives the change, syncs living specs and commits the archive on the integration branch (`--no-commit` leaves it uncommitted).
 - `factory/scripts/lint_tasks.py` — standalone deterministic `tasks.md` linter.
+- `factory/scripts/opencode_guard.py` — host CLI wrapper that pre-creates each new Kangentic OpenCode session with its configured model so OpenCode's startup race cannot save the free fallback model.
 - `.agents/` + `.opencode/agents/` — upstream role files/skills plus the factory `architect`, `developer` and `reviewer` roles and adapters.
 - `openspec/schemas/intent-driven/` — upstream schema; `openspec/config.yaml` placeholder context/rules.
 - `.factory/lock.json` — intent-driven-template commit, factory version, tested Kangentic version.
@@ -43,17 +44,19 @@ Ownership classes are in `ownership.json`:
 - **shared-patched** — `AGENTS.md`, `openspec/config.yaml`, `opencode.json`; 3-way merge, conflicts write `*.factory-new` and return nonzero.
 - **project-owned** — `adr/`, `openspec/changes/`, `openspec/specs/`, `.factory/**`, `kangentic.json`; never overwritten.
 
-## Host prerequisite: OpenCode startup guard
+## Host prerequisite: OpenCode CLI guard wrapper
 
-With OpenCode 2.6.6, a new session can be created before the standalone server finishes loading provider/model config. OpenCode then saves its built-in free fallback model, and Kangentic's resume path reuses that saved model instead of re-applying the column override. Set this in the shell environment Kangentic inherits **before launching Kangentic**:
+OpenCode 2.6.x can create a fresh standalone session before its provider/model catalog finishes loading. It then saves the built-in free fallback model, and Kangentic's resume path omits the model override, so the wrong model sticks to every later turn. `OPENCODE_DISABLE_MODELS_FETCH=1` speeds startup but **does not close this race**.
+
+The template ships `factory/scripts/opencode_guard.py`. It pre-creates the new session with the model from `OPENCODE_CONFIG_CONTENT` through OpenCode's background API before exec'ing the real CLI; resumes are unchanged. Install it on each machine and point Kangentic at it:
 
 ```bash
-# macOS
-echo 'export OPENCODE_DISABLE_MODELS_FETCH=1' >> ~/.zshenv
-launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1
+install -m 755 factory/scripts/opencode_guard.py ~/.local/bin/opencode-guard
+# In Kangentic Settings -> Agents, set OpenCode CLI path to ~/.local/bin/opencode-guard
+# (or set agent.cliPaths.opencode in Kangentic's global config.json and restart the app)
 ```
 
-On Linux/WSL, add the same `export` to `~/.zshenv` or the shell profile used to launch the desktop session, then restart Kangentic and use a new terminal. The template cannot set a machine's user environment automatically; `factory init` and `factory doctor` warn when the guard is missing. Always verify the actual OpenCode session model, not only `applied_model`.
+The overlay cannot set a machine's global Kangentic CLI path automatically; `factory init` and `factory doctor` warn until the wrapper is configured. Recommended extra speedup: keep `OPENCODE_DISABLE_MODELS_FETCH=1` in the shell env Kangentic inherits (macOS: add `export OPENCODE_DISABLE_MODELS_FETCH=1` to `~/.zshenv` and `launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1`). Always verify the actual OpenCode session model, not only `applied_model`; restart or repair any session already saved on the free model.
 
 ## Local model preferences
 

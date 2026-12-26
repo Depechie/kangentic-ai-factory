@@ -5,22 +5,24 @@ One-time setup for an AI Factory repository. The board recipe lives in `factory/
 ## Host requirements
 
 - Kangentic desktop app (tested against **v0.74.0** on macOS).
-- OpenCode CLI on `PATH` (2.6.6 tested) with `OPENCODE_DISABLE_MODELS_FETCH=1` in the user environment before launching Kangentic.
+- OpenCode CLI on `PATH` (2.6.6/2.6.7 tested) with the guard wrapper from `factory/scripts/opencode_guard.py` configured as Kangentic's OpenCode CLI path.
 - OpenSpec CLI on the host (`openspec` on `PATH`; 2.4.1 tested).
 - Git and the project's test/build toolchain.
 - Optional container wrapper for OpenSpec/factory scripts is deferred; host OpenSpec is a prerequisite for now.
 
-### Required host startup guard (OpenCode 2.6.6)
+### Required OpenCode CLI guard wrapper
 
-OpenCode 2.6.6 can create a fresh session before its standalone server finishes loading provider/model config. It then saves its built-in free fallback model, and Kangentic's resume path reuses that saved model instead of re-applying the column override. Disable the startup models.dev fetch in the shell environment Kangentic inherits:
+OpenCode 2.6.x can create a fresh standalone session before its provider/model catalog finishes loading. It then saves its built-in free fallback model, and Kangentic's resume path omits the model override, so the wrong model sticks to every later turn. A shell `OPENCODE_DISABLE_MODELS_FETCH=1` reduces startup work but **does not close this race**.
+
+Install the wrapper that pre-creates each new session with the model from `OPENCODE_CONFIG_CONTENT` before exec'ing the real OpenCode binary:
 
 ```bash
-# macOS
-echo 'export OPENCODE_DISABLE_MODELS_FETCH=1' >> ~/.zshenv
-launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1
+install -m 755 factory/scripts/opencode_guard.py ~/.local/bin/opencode-guard
 ```
 
-On Linux/WSL, add `export OPENCODE_DISABLE_MODELS_FETCH=1` to `~/.zshenv` or the shell profile used to launch the desktop session. Open a new terminal and restart Kangentic. The template overlay cannot set host user environment variables; `factory init` and `factory doctor` warn when this guard is missing. If a card already saved the free model, setting the variable only affects new processes: restart or repair that session, and verify the model in the actual OpenCode session, not just `applied_model`.
+Then point Kangentic at it: **Settings → Agents → OpenCode CLI path** = `~/.local/bin/opencode-guard` (or set `agent.cliPaths.opencode` to that path in Kangentic's global `config.json`) and restart Kangentic. Resume launches reuse the existing session and are unaffected. The template overlay cannot edit Kangentic's global settings or host environment automatically; `factory init` and `factory doctor` warn until the wrapper is configured.
+
+Recommended extra speedup (optional once the wrapper is active): add `export OPENCODE_DISABLE_MODELS_FETCH=1` to `~/.zshenv` and, on macOS, run `launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1`, then restart Kangentic. If a card already saved the free model, the guard only affects new processes: restart or repair that session and verify the model in the actual OpenCode session, not just `applied_model`.
 
 ## Board recipe
 
@@ -85,7 +87,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 ## Kangentic v0.74.0 notes and workarounds
 
 - **Spec Review and Verify prompts:** these columns deliver their role prompt from an **On task enter → Send message** automation and disable the built-in **Send first message** row. Kangentic only sends `firstMessage` to a task's first agent (created in the column or moved in from To Do), so it is skipped when a card enters Spec Review from Architect or Verify from Executing. Keep the On-enter prompt when editing columns. `factory watch` still keeps a fallback nudge for Executing/Verify sessions at zero tool calls after `--nudge-after` seconds (default 45), but a normal run with the On-enter prompts should show no nudge messages; any nudge is a prompt-delivery warning. If a session still sits idle, check its On-enter row and the actual OpenCode session/model, not just `applied_model`.
-- **OpenCode 2.6.6 startup race:** if the startup guard above is not set, a fresh session can be created before provider/model config loads and silently save OpenCode's built-in free model. Every Kangentic resume then reuses that saved model (Kangentic omits the model override on resume). Set `OPENCODE_DISABLE_MODELS_FETCH=1`, restart Kangentic, and verify the OpenCode session model for fresh sessions; existing bad sessions must be restarted or repaired.
+- **OpenCode startup model race:** without the CLI guard wrapper above, a fresh session can be created before provider/model config loads and silently save OpenCode's built-in free model. Every Kangentic resume then reuses that saved model (Kangentic omits the model override on resume). Install `factory/scripts/opencode_guard.py` as Kangentic's OpenCode CLI path, restart Kangentic, and verify the actual OpenCode session model for fresh sessions; existing bad sessions must be restarted or repaired. `OPENCODE_DISABLE_MODELS_FETCH=1` alone is not sufficient.
 - **Model overrides:** the shipped recipe sets no `modelOverride`; columns inherit the host's OpenCode default. Add `modelOverride` / `effortOverride` in `kangentic.json` or use `local/board.recipe.json` for machine-specific choices. Verify the actual OpenCode session/model, since some provider/model IDs can be recorded in `applied_model` without reaching the session.
 - **Task card locking and pause/resume:** Kangentic MCP refuses to move workflow cards to Done, including while paused; only the owner can drag them Done in the app. Do **not** pause/resume a workflow as a workaround: in v0.74.0 Resume spawns new sessions for suspended agents even in columns with `autoSpawn: false` (Ready to Merge), which then fall back to the app's default model. `factory watch --auto-merge` merges worktrees, prints which cards need the owner drag and never pauses/resumes. `factory merge-task <task-id>` does the same for one card.
 - **Archive:** the Workflow agent does not create a terminal Integration & Archive task; `factory finish` is that integration step on the integration branch. The Archive column stays available for a future project-placed integration agent.
