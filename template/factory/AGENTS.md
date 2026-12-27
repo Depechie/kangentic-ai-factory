@@ -85,6 +85,7 @@ Planning artifacts must exist on the integration branch before implementation st
 `factory/bin/factory` (on PATH as `factory` or invoked as `python3 factory/bin/factory ...`) wraps the repetitive orchestration:
 
 - `factory doctor` — checks overlay files, board recipe, global Kangentic settings, OpenCode launcher settings, MCP reachability and active `tasks.md` files.
+- `factory install-opencode-launcher` — installs the optional host workaround for OpenCode startup fallback. See `factory/setup.md`.
 - `factory lint <change>` — validates task IDs, metadata, cycles, file overlaps and the three-file limit.
 - `factory approve-plan <change>` — validates and lints the approved planning worktree, commits its OpenSpec change, merges it into the integration branch and moves the planning card to Done (`--no-move` leaves the card for a manual drag; `--task-id` selects a worktree if more than one contains the change).
 - `factory start <change> --watch` — starts the workflow from the approved `tasks.md` and attaches the auto-merge watcher. Use `--dry-run` to inspect the payload or `--no-start` to review the canvas first.

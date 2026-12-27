@@ -335,7 +335,7 @@
           <a class="active" href="setup.html">Setup guide</a>
           <a href="https://github.com/Depechie/kangentic-ai-factory/blob/main/README.md">README</a>
         </nav>
-        <span class="status">Template 0.2.10 · Kangentic 0.75.0</span>
+        <span class="status">Template 0.2.11 · Kangentic 0.75.0</span>
         <a class="github-link" href="https://github.com/Depechie/kangentic-ai-factory" aria-label="View source on GitHub" title="View source on GitHub">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
           <span>GitHub</span>
@@ -347,6 +347,7 @@
     <p class="lede">Apply the AI Factory overlay to a repository, connect it to Kangentic and use the automated flow from approved plan to archived change. Built from OpenSpec / intent-driven-template, Kangentic and OpenCode role agents.</p>
     <div class="intro-links">
       <a href="#before-you-start">Before you start</a>
+      <a href="#opencode-empty-catalog">OpenCode startup workaround</a>
       <a href="#apply">Apply to a repository</a>
       <a href="#kangentic">Configure Kangentic</a>
       <a href="#flow">Run a change</a>
@@ -354,6 +355,7 @@
     </div>
     <ul class="toc" aria-label="On this page">
       <li><a href="#before-you-start">01 · Before you start</a></li>
+      <li><a href="#opencode-empty-catalog">OpenCode · Empty model catalog</a></li>
       <li><a href="#apply">02 · Apply the overlay</a></li>
       <li><a href="#kangentic">03 · Configure Kangentic</a></li>
       <li><a href="#flow">04 · Run a change</a></li>
@@ -373,14 +375,22 @@
         <li><strong>Git, OpenCode and your project toolchain</strong> — OpenCode 2.6.7; tests, analyzer and build commands for the app being changed. Kangentic's shell should start without waiting for input.</li>
         <li><strong>Model access</strong> — the board recipe is model-neutral: auto-spawn columns use the host's configured OpenCode default. To pin role-specific models, set <code>modelOverride</code> in <code>kangentic.json</code> or use a gitignored <code>local/board.recipe.json</code> in the template workspace.</li>
       </ul>
-      <p><strong>Optional empty-catalog launcher (macOS and Linux):</strong> if OpenCode starts on a fallback model and all your Kangentic role models are explicitly configured, install the launcher after applying the overlay:</p>
-      <pre><code>catalog_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
-mkdir -p "$HOME/.local/bin" "$catalog_dir"
-install -m 755 factory/scripts/opencode-empty-catalog "$HOME/.local/bin/opencode-empty-catalog"
-install -m 644 factory/scripts/empty-models.json "$catalog_dir/empty-models.json"</code></pre>
-      <p>In Kangentic <strong>Settings → Agents → OpenCode CLI path</strong>, select the installed launcher by absolute path and restart Kangentic. If the app cannot find OpenCode on <code>PATH</code>, set <code>OPENCODE_BIN</code> in the installed script to the real CLI's absolute path. Verify that the prompt submits and the first saved assistant turn uses the intended model.</p>
-      <p>The launcher replaces the earlier session pre-creation guard and hides built-in catalog entries for launches through it. Keep the direct CLI if you need catalog-only models. See <a href="https://github.com/Kangentic/kangentic/discussions/1376">Kangentic #1376</a> and the <a href="https://github.com/anomalyco/opencode/pull/68624">upstream OpenCode fix</a>.</p>
       <div class="callout"><strong>No container required.</strong> OpenSpec and the factory scripts run from the host for now. A container wrapper is deferred.</div>
+    </div>
+
+    <div class="panel" id="opencode-empty-catalog">
+      <h3>OpenCode startup workaround: empty model catalog</h3>
+      <p><strong>Why you might need it:</strong> <a href="https://github.com/anomalyco/opencode/issues/66110">OpenCode bug #66110</a> can make the first prompt in a new session use a built-in fallback model before the configured provider is ready. Kangentic can request the right model and still get a session saved on the wrong one. The <a href="https://github.com/anomalyco/opencode/pull/68624">upstream fix (PR #68624)</a> is still open. The workaround from <a href="https://github.com/Kangentic/kangentic/discussions/1376">Kangentic discussion #1376</a> uses <code>OPENCODE_MODELS_PATH</code> to point the launcher at an empty <code>{}</code> catalog. OpenCode starts normally, but the built-in catalog model is no longer there to fall back to.</p>
+      <p><strong>Who should use it:</strong> users on macOS or Linux who see this fallback or need to make sure it cannot select a built-in catalog model, and whose Kangentic role models are all explicitly defined in OpenCode. The setting applies to all Kangentic projects using this launcher. Keep the direct CLI if your launches already use the intended models or you rely on models only available through the built-in catalog. Regular OpenCode launches through the direct CLI keep their catalog.</p>
+      <ol>
+        <li>After applying or syncing the overlay, run this from the application repository:
+          <pre><code>python3 factory/bin/factory install-opencode-launcher</code></pre>
+          The command installs <code>~/.local/bin/opencode-empty-catalog</code> and an <code>empty-models.json</code> under <code>${XDG_CONFIG_HOME:-$HOME/.config}/opencode</code>. It records the real OpenCode CLI's absolute path so it works even if the desktop app has a different <code>PATH</code>. Supply <code>--opencode-bin /absolute/path/to/opencode</code> if the installer cannot find OpenCode. Use <code>--replace</code> to update a previously installed AI Factory launcher. Use the same <code>XDG_CONFIG_HOME</code> in your shell and in Kangentic if you set it.
+        </li>
+        <li>In Kangentic, go to <strong>Settings → Agents → OpenCode CLI path</strong>, select the absolute launcher path printed by the command, then restart Kangentic. The installer leaves your app settings alone. If you used the old pre-creation guard, point Kangentic at this launcher instead.</li>
+        <li>Run <code>~/.local/bin/opencode-empty-catalog models --standalone</code> to confirm your role models are available and <code>python3 factory/bin/factory doctor</code> to check the setup. Use a fresh card session and verify that the first prompt submits and the first saved assistant turn uses the requested model. A session already saved on a fallback needs a fresh session.</li>
+      </ol>
+      <p>Once an upstream fix is released, switch Kangentic back to the direct OpenCode CLI and verify the first turn in a fresh session before retiring the workaround.</p>
     </div>
 
     <div class="section-head" id="apply">
@@ -557,6 +567,7 @@ python3 factory/bin/factory start &lt;change-name&gt; --no-start</code></pre>
           <thead><tr><th>Command</th><th>What it does</th></tr></thead>
           <tbody>
             <tr><td><code>factory doctor</code></td><td>Checks overlay files, board recipe, optional global agents, active tasks and MCP reachability.</td></tr>
+            <tr><td><code>factory install-opencode-launcher</code></td><td>Installs the host launcher and catalog for the <a href="#opencode-empty-catalog">OpenCode startup workaround</a>.</td></tr>
             <tr><td><code>factory lint [&lt;change&gt;|--all]</code></td><td>Validates task IDs, required metadata, cycles, file overlaps and the three-file limit.</td></tr>
             <tr><td><code>factory approve-plan &lt;change&gt;</code></td><td>Validates and lints the planning worktree, commits and merges the approved change into the integration branch, and moves the planning card to Done.</td></tr>
             <tr><td><code>factory start &lt;change&gt; --watch</code></td><td>Creates and starts the workflow from <code>tasks.md</code> and attaches the watcher.</td></tr>

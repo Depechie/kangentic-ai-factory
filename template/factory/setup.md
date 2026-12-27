@@ -12,20 +12,21 @@ One-time setup for an AI Factory repository. The board recipe lives in `factory/
 
 ### Optional OpenCode empty-catalog launcher
 
-Use this workaround on macOS or Linux if OpenCode starts on a fallback model and every model you use in Kangentic is explicitly defined in your OpenCode configuration. The launcher sets `OPENCODE_MODELS_PATH` to an empty `{}` catalog for OpenCode processes it starts, then runs OpenCode with the original arguments. This removes built-in catalog entries from those launches and leaves OpenCode to create the session. Use the direct CLI if you depend on those catalog entries.
+[OpenCode bug #66110](https://github.com/anomalyco/opencode/issues/66110) can make the first prompt in a new session use a built-in fallback model before the configured provider is ready. Kangentic can request the right model and still get a session saved on the wrong one. The [upstream fix (PR #68624)](https://github.com/anomalyco/opencode/pull/68624) is still open. The workaround from [Kangentic discussion #1376](https://github.com/Kangentic/kangentic/discussions/1376) launches OpenCode with `OPENCODE_MODELS_PATH` pointing to an empty `{}` catalog. It removes the built-in catalog entries from those launches and leaves OpenCode to create its sessions normally.
 
-After applying the overlay, install the launcher and catalog from the target repository:
+Use it on macOS or Linux if you see this fallback, or want to prevent it in a workflow where role models must stay distinct, **and all of your Kangentic role models are explicitly defined in OpenCode**. The CLI setting applies across Kangentic projects. Keep the direct CLI if your launches use the intended models or you rely on catalog-only models. Direct OpenCode launches keep their catalog.
+
+After applying or syncing the overlay, run from the application repository:
 
 ```bash
-catalog_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
-mkdir -p "$HOME/.local/bin" "$catalog_dir"
-install -m 755 factory/scripts/opencode-empty-catalog "$HOME/.local/bin/opencode-empty-catalog"
-install -m 644 factory/scripts/empty-models.json "$catalog_dir/empty-models.json"
+python3 factory/bin/factory install-opencode-launcher
 ```
 
-Set **Settings → Agents → OpenCode CLI path** to the absolute path of `~/.local/bin/opencode-empty-catalog` (or set `agent.cliPaths.opencode` in Kangentic's global `config.json`) and restart Kangentic. The launcher uses `opencode` on `PATH` by default. If Kangentic cannot find it, set `OPENCODE_BIN` in the installed script to the absolute path of the real CLI, for example `OPENCODE_BIN=/opt/homebrew/bin/opencode` above the `exec` line. Keep `XDG_CONFIG_HOME` consistent between the install shell and Kangentic if you use a custom config directory.
+The command installs `~/.local/bin/opencode-empty-catalog` and `${XDG_CONFIG_HOME:-$HOME/.config}/opencode/empty-models.json`. It records the absolute path of the real OpenCode executable so it works even if the desktop app has a different `PATH`. Use `--opencode-bin /absolute/path/to/opencode` if OpenCode is not on the install shell's `PATH`; use `--replace` to update a previous AI Factory launcher. Use the same `XDG_CONFIG_HOME` in the shell and Kangentic if you set it.
 
-This replaces the earlier `opencode-guard` launcher. After repointing Kangentic, you can remove the old installed wrapper and `factory/scripts/opencode_guard.py` from an existing overlay if unmodified; `factory sync` does not delete files. Run `~/.local/bin/opencode-empty-catalog models --standalone` to check that your role models are present, then verify prompt submission and the model on the first saved assistant turn. Existing sessions with the wrong saved model need a fresh session. `OPENCODE_DISABLE_MODELS_FETCH=1` is an optional startup speedup. See [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376) and the [pending upstream OpenCode fix](https://github.com/anomalyco/opencode/pull/68624).
+In Kangentic **Settings → Agents → OpenCode CLI path**, select the absolute path printed by the command and restart Kangentic. The installer leaves app settings alone. If you previously used the `opencode-guard` session pre-creation wrapper, select the new launcher instead. `factory sync` does not delete the obsolete `factory/scripts/opencode_guard.py` from existing projects.
+
+Check the role models with `~/.local/bin/opencode-empty-catalog models --standalone` and run `python3 factory/bin/factory doctor`. In a fresh card session, check that the first prompt submits and that the first saved assistant turn uses the requested model. A session already saved on a fallback needs a fresh session. After an upstream fix is released, switch back to the direct CLI and verify the first turn before retiring the workaround.
 
 ## Board recipe
 

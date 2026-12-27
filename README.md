@@ -2,7 +2,7 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.10`, Kangentic `v0.75.0`, OpenCode `2.6.7`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+Status: template overlay and automation CLI prepared (factory `0.2.11`, Kangentic `v0.75.0`, OpenCode `2.6.7`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
 
 **Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
@@ -16,6 +16,7 @@ Status: template overlay and automation CLI prepared (factory `0.2.10`, Kangenti
 - `factory/setup.md` — empty-catalog launcher, host setup, Kangentic global settings, first-open notes, v0.75.0 workarounds and the automated change flow.
 - `factory/bin/factory` — project CLI:
   - `factory doctor` checks overlay files, board recipe, OpenCode launcher settings, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
+  - `factory install-opencode-launcher` installs the optional empty-catalog workaround for OpenCode on macOS and Linux.
   - `factory lint [<change>|--all]` validates task IDs, metadata, cycles, file overlaps and the three-file limit.
   - `factory approve-plan <change>` validates and lints the approved planning worktree, commits and merges its change into the integration branch and moves the planning card to Done (`--no-move` leaves the card to drag manually).
   - `factory start <change> --watch` creates the workflow from `tasks.md`, starts it and attaches the auto-merge watcher. `--dry-run` / `--no-start` inspect without starting.
@@ -46,9 +47,9 @@ Ownership classes are in `ownership.json`:
 
 ## OpenCode startup workaround for custom providers
 
-OpenCode 2.6.x (2.6.7 tested) can start a fresh standalone session on a fallback model before the configured provider is ready. On macOS with Kangentic 0.75.0, an end-to-end factory run used the intended models after switching to the empty-catalog launcher suggested in [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376).
+With [OpenCode bug #66110](https://github.com/anomalyco/opencode/issues/66110), the first prompt in a fresh session can use a built-in fallback before the configured provider is ready. A macOS run on Kangentic 0.75.0 and OpenCode 2.6.7 used the intended models after switching to the empty-catalog launcher from [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376).
 
-Use the [empty-catalog setup instructions](template/factory/setup.md#optional-opencode-empty-catalog-launcher) if every model Kangentic needs is explicitly configured in OpenCode. The launcher scopes `OPENCODE_MODELS_PATH` to Kangentic launches and lets OpenCode create its sessions normally. Keep the direct CLI if you need models from the built-in catalog. This replaces the session pre-creation guard while the [upstream OpenCode fix](https://github.com/anomalyco/opencode/pull/68624) is pending.
+If every model Kangentic needs is explicitly configured in OpenCode, use `factory install-opencode-launcher` and select the printed launcher path in Kangentic. See the [setup instructions](https://depechie.github.io/kangentic-ai-factory/setup.html#opencode-empty-catalog) for eligibility, installation and verification. Keep the direct CLI if you rely on built-in catalog models. This is a workaround while the [upstream OpenCode fix](https://github.com/anomalyco/opencode/pull/68624) is pending.
 
 ## Local model preferences
 

@@ -767,6 +767,59 @@ class BoardRecipeTests(unittest.TestCase):
 
 
 class OpenCodeLauncherTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform in {"darwin", "linux"}, "installer requires macOS or Linux")
+    def test_installer_uses_absolute_cli_and_preserves_existing_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            bin_dir = home / "OpenCode's bin"
+            bin_dir.mkdir()
+            cli = bin_dir / "opencode"
+            cli.write_text('#!/bin/sh\nprintf "%s\\n" "$OPENCODE_MODELS_PATH" "$@"\n')
+            cli.chmod(0o755)
+            config_home = home / "config"
+            catalog = config_home / "opencode/empty-models.json"
+            launcher = home / ".local/bin/opencode-empty-catalog"
+            env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config_home), PATH=str(bin_dir))
+            env.pop("OPENCODE_BIN", None)
+            command = [sys.executable, str(FACTORY_CLI_PATH), "install-opencode-launcher"]
+            with patch.dict(os.environ, {"HOME": str(home)}):
+                kangentic_config = factory_cli._kangentic_global_config_path()
+            kangentic_config.parent.mkdir(parents=True)
+            kangentic_config.write_text('{"agent": {"cliPaths": {"opencode": "/existing/opencode"}}}\n')
+            original_config = kangentic_config.read_bytes()
+
+            result = subprocess.run(command, env=env, text=True, capture_output=True, check=True)
+            self.assertIn(str(launcher), result.stdout)
+            self.assertEqual(json.loads(catalog.read_text()), {})
+            result = subprocess.run([launcher, "--version"], env=dict(env, PATH=""),
+                                    text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.splitlines(), [str(catalog), "--version"])
+            self.assertEqual(kangentic_config.read_bytes(), original_config)
+
+            launch_text = launcher.read_text()
+            launch_mtime = launcher.stat().st_mtime_ns
+            subprocess.run(command, env=env, capture_output=True, check=True)
+            self.assertEqual(launcher.stat().st_mtime_ns, launch_mtime)
+
+            launcher.write_text(launch_text + "# Previous layout\n")
+            result = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("--replace", result.stderr)
+            subprocess.run([*command, "--replace"], env=env, capture_output=True, check=True)
+            self.assertEqual(launcher.read_text(), launch_text)
+
+            launcher.write_text("#!/bin/sh\n# User's launcher\n")
+            result = subprocess.run([*command, "--replace"], env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("not managed by AI Factory", result.stderr)
+            self.assertIn("User's launcher", launcher.read_text())
+
+            catalog.write_text('{"provider": {}}\n')
+            result = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("expected a regular file containing {}", result.stderr)
+            self.assertEqual(json.loads(catalog.read_text()), {"provider": {}})
+
     @unittest.skipUnless(os.name == "posix", "launcher requires a POSIX shell")
     def test_launch_uses_empty_catalog_and_forwards_arguments(self):
         scripts = TEMPLATE / "factory/scripts"

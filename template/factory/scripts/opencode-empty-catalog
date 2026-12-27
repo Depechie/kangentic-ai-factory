@@ -8,4 +8,5 @@ if [ ! -r "$catalog" ]; then
 fi
 
 export OPENCODE_MODELS_PATH="$catalog"
-exec "${OPENCODE_BIN:-opencode}" "$@"
+default_opencode=opencode
+exec "${OPENCODE_BIN:-$default_opencode}" "$@"

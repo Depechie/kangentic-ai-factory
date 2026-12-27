@@ -3,6 +3,7 @@
 
 Project commands (run from the repository root or pass --root):
   factory doctor
+  factory install-opencode-launcher [--opencode-bin PATH] [--replace]
   factory lint [<change>|--all]
   factory approve-plan <change> [--task-id ID] [--no-move]
   factory start <change> [--watch | --dry-run | --no-start] [--title TITLE]
@@ -25,6 +26,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1147,6 +1149,77 @@ def _opencode_models_fetch_disabled(env: dict[str, str] | None = None) -> bool:
 OPENCODE_EMPTY_CATALOG_MARKER = "ai-factory-opencode-empty-catalog-v1"
 
 
+def _opencode_empty_catalog_path() -> Path:
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return config_home / "opencode" / "empty-models.json"
+
+
+def _is_empty_model_catalog(path: Path) -> bool:
+    try:
+        return path.is_file() and json.loads(path.read_text(encoding="utf-8")) == {}
+    except (OSError, ValueError):
+        return False
+
+
+def _install_host_file(path: Path, contents: str, mode: int, *, replace: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        staged = Path(temp) / path.name
+        staged.write_text(contents, encoding="utf-8")
+        staged.chmod(mode)
+        if replace:
+            staged.replace(path)
+        else:
+            os.link(staged, path)
+
+
+def cmd_install_opencode_launcher(args: argparse.Namespace) -> int:
+    if sys.platform not in {"darwin", "linux"}:
+        raise FactoryError("the empty-catalog launcher is supported on macOS and Linux")
+    launcher = Path.home() / ".local" / "bin" / "opencode-empty-catalog"
+    catalog = _opencode_empty_catalog_path()
+    binary = shutil.which(os.path.expanduser(args.opencode_bin))
+    if binary is None:
+        raise FactoryError("OpenCode CLI not found; pass --opencode-bin /absolute/path/to/opencode")
+    binary_path = Path(binary).absolute()
+
+    try:
+        if launcher.exists() and binary_path.samefile(launcher):
+            raise FactoryError("--opencode-bin must point to the real OpenCode CLI, not this launcher")
+        launcher_script = (SCRIPTS_DIR / launcher.name).read_text(encoding="utf-8")
+        launcher_script = launcher_script.replace(
+            "default_opencode=opencode\n",
+            f"default_opencode={shlex.quote(str(binary_path))}\n",
+        )
+        catalog_exists = catalog.exists()
+        if catalog.is_symlink() or (catalog_exists and not _is_empty_model_catalog(catalog)):
+            raise FactoryError(f"refusing to overwrite {catalog}; expected a regular file containing {{}}")
+
+        launcher_exists = launcher.exists()
+        if launcher.is_symlink() or (launcher_exists and not launcher.is_file()):
+            raise FactoryError(f"refusing to overwrite {launcher}")
+        existing = launcher.read_text(encoding="utf-8", errors="replace") if launcher_exists else ""
+        install_launcher = existing != launcher_script or not os.access(launcher, os.X_OK)
+        if launcher_exists and install_launcher:
+            if OPENCODE_EMPTY_CATALOG_MARKER not in existing:
+                raise FactoryError(f"refusing to overwrite a launcher not managed by AI Factory: {launcher}")
+            if not args.replace:
+                raise FactoryError(f"{launcher} differs from this install; rerun with --replace to update it")
+
+        if not catalog_exists:
+            contents = (SCRIPTS_DIR / "empty-models.json").read_text(encoding="utf-8")
+            _install_host_file(catalog, contents, 0o644)
+        if install_launcher:
+            _install_host_file(launcher, launcher_script, 0o755, replace=launcher_exists)
+    except OSError as exc:
+        raise FactoryError(f"cannot install the OpenCode launcher: {exc}") from exc
+
+    print(f"OpenCode launcher: {launcher}")
+    print(f"Empty model catalog: {catalog}")
+    print("In Kangentic, set Settings → Agents → OpenCode CLI path to the launcher above and restart the app.")
+    return 0
+
+
 def _kangentic_global_config_path() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Kangentic" / "config.json"
@@ -1178,13 +1251,8 @@ def _opencode_empty_catalog_status(config_path: Path | None = None) -> tuple[str
         return "INFO", f"OpenCode CLI path: {cli_path}"
     if not os.access(cli_path, os.X_OK):
         return "WARN", f"OpenCode empty-catalog launcher is not executable: {cli_path}"
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    catalog = config_home / "opencode" / "empty-models.json"
-    try:
-        empty_catalog = json.loads(catalog.read_text(encoding="utf-8")) == {}
-    except (OSError, ValueError):
-        empty_catalog = False
-    if not empty_catalog:
+    catalog = _opencode_empty_catalog_path()
+    if not _is_empty_model_catalog(catalog):
         return "WARN", f"Expected a readable empty JSON object at {catalog}; see factory/setup.md"
     return "PASS", f"OpenCode empty-catalog launcher configured: {cli_path}"
 
@@ -1845,6 +1913,13 @@ def build_parser() -> argparse.ArgumentParser:
     doctor_parser = subparsers.add_parser("doctor", help="Check overlay, tasks, Kangentic config and MCP")
     add_root(doctor_parser)
     doctor_parser.set_defaults(func=cmd_doctor)
+
+    launcher_parser = subparsers.add_parser(
+        "install-opencode-launcher", help="Install the optional OpenCode empty-catalog launcher on this host"
+    )
+    launcher_parser.add_argument("--opencode-bin", default="opencode", help="Path to the real OpenCode CLI")
+    launcher_parser.add_argument("--replace", action="store_true", help="Update an existing AI Factory launcher")
+    launcher_parser.set_defaults(func=cmd_install_opencode_launcher)
 
     init_parser = subparsers.add_parser("init", help="Apply the factory template overlay into a repository")
     init_parser.add_argument("target", help="Target repository directory")
