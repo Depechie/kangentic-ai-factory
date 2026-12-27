@@ -47,7 +47,7 @@ Ownership classes are in `ownership.json`:
 
 ## OpenCode startup workaround for custom providers
 
-With [OpenCode bug #66110](https://github.com/anomalyco/opencode/issues/66110), the first prompt in a fresh session can use a built-in fallback before the configured provider is ready. A macOS run on Kangentic 0.75.0 and OpenCode 2.6.7 used the intended models after switching to the empty-catalog launcher from [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376).
+With [OpenCode bug #66110](https://github.com/anomalyco/opencode/issues/66110), the first prompt in a fresh session can use a built-in fallback before the configured provider is ready. The race is not platform-specific: reports include Linux, macOS and Windows 11. A macOS run on Kangentic 0.75.0 and OpenCode 2.6.7 used the intended models after switching to the empty-catalog launcher from [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376). The AI Factory launcher installer currently supports macOS and Linux only; on Windows, set `OPENCODE_MODELS_PATH` to the empty `{}` catalog for Kangentic's OpenCode launches manually.
 
 If every model Kangentic needs is explicitly configured in OpenCode, use `factory install-opencode-launcher` and select the printed launcher path in Kangentic. See the [setup instructions](https://depechie.github.io/kangentic-ai-factory/setup.html#opencode-empty-catalog) for eligibility, installation and verification. Keep the direct CLI if you rely on built-in catalog models. This is a workaround while the [upstream OpenCode fix](https://github.com/anomalyco/opencode/pull/68624) is pending.
 

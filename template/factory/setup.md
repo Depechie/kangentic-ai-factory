@@ -14,9 +14,9 @@ One-time setup for an AI Factory repository. The board recipe lives in `factory/
 
 [OpenCode bug #66110](https://github.com/anomalyco/opencode/issues/66110) can make the first prompt in a new session use a built-in fallback model before the configured provider is ready. Kangentic can request the right model and still get a session saved on the wrong one. The [upstream fix (PR #68624)](https://github.com/anomalyco/opencode/pull/68624) is still open. The workaround from [Kangentic discussion #1376](https://github.com/Kangentic/kangentic/discussions/1376) launches OpenCode with `OPENCODE_MODELS_PATH` pointing to an empty `{}` catalog. It removes the built-in catalog entries from those launches and leaves OpenCode to create its sessions normally.
 
-Use it on macOS or Linux if you see this fallback, or want to prevent it in a workflow where role models must stay distinct, **and all of your Kangentic role models are explicitly defined in OpenCode**. The CLI setting applies across Kangentic projects. Keep the direct CLI if your launches use the intended models or you rely on catalog-only models. Direct OpenCode launches keep their catalog.
+Use it if you see this fallback or want to prevent it in a workflow where role models must stay distinct, **and all of your Kangentic role models are explicitly defined in OpenCode**. The startup race is not platform-specific: it has been reproduced on Linux, macOS and Windows 11. The shipped launcher and `factory install-opencode-launcher` currently support macOS and Linux; on Windows, point `OPENCODE_MODELS_PATH` at the `{}` catalog file for Kangentic's OpenCode launches yourself. The CLI setting applies across Kangentic projects. Keep the direct CLI if your launches use the intended models or you rely on catalog-only models. Direct OpenCode launches keep their catalog.
 
-After applying or syncing the overlay, run from the application repository:
+On macOS or Linux, after applying or syncing the overlay, run from the application repository:
 
 ```bash
 python3 factory/bin/factory install-opencode-launcher
