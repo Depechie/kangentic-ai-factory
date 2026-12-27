@@ -37,7 +37,7 @@ Every agent turn ends with exactly one status line as the final line of the repl
 [STATUS] failed:<reason>
 ```
 
-The reviewer additionally uses `[STATUS] changes-requested` for a FAIL verdict. The board or human reads only this last line; keep the summary and evidence above it.
+The reviewer additionally uses `[STATUS] changes-requested` for a FAIL the assigned task can address. Use `blocked-on` for a missing prerequisite and leave its files alone, including on retries. The board or human reads only this last line; keep the summary and evidence above it.
 
 ## Precision contract (every turn)
 
@@ -59,7 +59,7 @@ The reviewer additionally uses `[STATUS] changes-requested` for a FAIL verdict. 
 
 - Work is verified by an independent reviewer, not the person who wrote it. The reviewer's verdict is binding.
 - PASS ends `[STATUS] done`. FAIL includes every failure with file and line and ends `[STATUS] changes-requested`.
-- The developer treats the reviewer's full reply as the fix contract and addresses each item.
+- The developer treats the reviewer's full reply as the fix contract, addresses each in-scope item, and reports upstream issues as blockers.
 - The retry budget is two returns to the developer (one initial review plus two retries). A third FAIL parks the task for the owner.
 - The developer never approves their own work; the reviewer never fixes code.
 
@@ -84,11 +84,11 @@ Planning artifacts must exist on the integration branch before implementation st
 
 `factory/bin/factory` (on PATH as `factory` or invoked as `python3 factory/bin/factory ...`) wraps the repetitive orchestration:
 
-- `factory doctor` — checks overlay files, board recipe, global Kangentic settings, OpenCode CLI guard wrapper, MCP reachability and active `tasks.md` files.
+- `factory doctor` — checks overlay files, board recipe, global Kangentic settings, OpenCode launcher settings, MCP reachability and active `tasks.md` files.
 - `factory lint <change>` — validates task IDs, metadata, cycles, file overlaps and the three-file limit.
 - `factory approve-plan <change>` — validates and lints the approved planning worktree, commits its OpenSpec change, merges it into the integration branch and moves the planning card to Done (`--no-move` leaves the card for a manual drag; `--task-id` selects a worktree if more than one contains the change).
-- `factory start <change>` — deterministically turns the approved `tasks.md` into a Kangentic workflow (one card per unchecked task, `waitsFor` links, `Executing -> Verify -> Ready to Merge`) and starts it. Add `--dry-run` to inspect the payload or `--no-start` to review the canvas first.
-- `factory watch <change> --auto-merge` — polls the workflow, keeps a fallback nudge for Executing/Verify sessions that sit with zero tool calls (expected not to fire once On-enter reviewer prompts work), and for each card in Ready to Merge commits its worktree branch and merges it into the integration branch. It never pauses/resumes the workflow; Kangentic only lets the owner drag workflow cards to Done in the app, so the watcher reports cards that need that drag and keeps polling until the workflow completes. Without `--auto-merge` it only reports and fallback-nudges.
+- `factory start <change> --watch` — starts the workflow from the approved `tasks.md` and attaches the auto-merge watcher. Use `--dry-run` to inspect the payload or `--no-start` to review the canvas first.
+- `factory watch <change> --auto-merge` — attaches to an existing workflow, merges Ready-to-Merge worktrees, and prints merge confirmation before the owner's Done drag. It may nudge an idle, zero-tool-call session once and reports blocked or exited sessions. It never pauses or resumes a workflow.
 - `factory merge-task <task-id>` — does the commit/merge step for one card, for manual recovery when auto-merge is off, and reports when the owner still needs to drag it to Done.
 - `factory finish <change>` — ticks the `tasks.md` checkboxes, runs strict validation, archives the change, syncs living specs and commits the archive on the integration branch (`--no-commit` leaves it staged/uncommitted).
 

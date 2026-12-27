@@ -5,24 +5,27 @@ One-time setup for an AI Factory repository. The board recipe lives in `factory/
 ## Host requirements
 
 - Kangentic desktop app (tested against **v0.75.0** on macOS).
-- OpenCode CLI on `PATH` (2.6.7 tested) with the guard wrapper from `factory/scripts/opencode_guard.py` configured as Kangentic's OpenCode CLI path.
+- OpenCode CLI on `PATH` (2.6.7 tested). Check that Kangentic's shell opens without requiring input, such as an SSH key passphrase.
 - OpenSpec CLI on the host (`openspec` on `PATH`; 2.4.1 tested).
 - Git and the project's test/build toolchain.
 - Optional container wrapper for OpenSpec/factory scripts is deferred; host OpenSpec is a prerequisite for now.
 
-### Required OpenCode CLI guard wrapper
+### Optional OpenCode empty-catalog launcher
 
-OpenCode 2.6.x can create a fresh standalone session before its provider/model catalog finishes loading. It then saves its built-in free fallback model, and Kangentic's resume path omits the model override, so the wrong model sticks to every later turn. A shell `OPENCODE_DISABLE_MODELS_FETCH=1` reduces startup work but **does not close this race**.
+Use this workaround on macOS or Linux if OpenCode starts on a fallback model and every model you use in Kangentic is explicitly defined in your OpenCode configuration. The launcher sets `OPENCODE_MODELS_PATH` to an empty `{}` catalog for OpenCode processes it starts, then runs OpenCode with the original arguments. This removes built-in catalog entries from those launches and leaves OpenCode to create the session. Use the direct CLI if you depend on those catalog entries.
 
-Install the wrapper that pre-creates each new session with the model from `OPENCODE_CONFIG_CONTENT` before exec'ing the real OpenCode binary:
+After applying the overlay, install the launcher and catalog from the target repository:
 
 ```bash
-install -m 755 factory/scripts/opencode_guard.py ~/.local/bin/opencode-guard
+catalog_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+mkdir -p "$HOME/.local/bin" "$catalog_dir"
+install -m 755 factory/scripts/opencode-empty-catalog "$HOME/.local/bin/opencode-empty-catalog"
+install -m 644 factory/scripts/empty-models.json "$catalog_dir/empty-models.json"
 ```
 
-Then point Kangentic at it: **Settings → Agents → OpenCode CLI path** = `~/.local/bin/opencode-guard` (or set `agent.cliPaths.opencode` to that path in Kangentic's global `config.json`) and restart Kangentic. Resume launches reuse the existing session and are unaffected. The template overlay cannot edit Kangentic's global settings or host environment automatically; `factory init` and `factory doctor` warn until the wrapper is configured.
+Set **Settings → Agents → OpenCode CLI path** to the absolute path of `~/.local/bin/opencode-empty-catalog` (or set `agent.cliPaths.opencode` in Kangentic's global `config.json`) and restart Kangentic. The launcher uses `opencode` on `PATH` by default. If Kangentic cannot find it, set `OPENCODE_BIN` in the installed script to the absolute path of the real CLI, for example `OPENCODE_BIN=/opt/homebrew/bin/opencode` above the `exec` line. Keep `XDG_CONFIG_HOME` consistent between the install shell and Kangentic if you use a custom config directory.
 
-Recommended extra speedup (optional once the wrapper is active): add `export OPENCODE_DISABLE_MODELS_FETCH=1` to `~/.zshenv` and, on macOS, run `launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1`, then restart Kangentic. If a card already saved the free model, the guard only affects new processes: restart or repair that session and verify the model in the actual OpenCode session, not just `applied_model`.
+This replaces the earlier `opencode-guard` launcher. After repointing Kangentic, you can remove the old installed wrapper and `factory/scripts/opencode_guard.py` from an existing overlay if unmodified; `factory sync` does not delete files. Run `~/.local/bin/opencode-empty-catalog models --standalone` to check that your role models are present, then verify prompt submission and the model on the first saved assistant turn. Existing sessions with the wrong saved model need a fresh session. `OPENCODE_DISABLE_MODELS_FETCH=1` is an optional startup speedup. See [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376) and the [pending upstream OpenCode fix](https://github.com/anomalyco/opencode/pull/68624).
 
 ## Board recipe
 
@@ -67,16 +70,16 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
    factory doctor
    factory lint <change>
    ```
-3. **Create and start the workflow:**
+3. **Start the workflow with the watcher attached:**
    ```bash
-   factory start <change>
+   factory start <change> --watch
    ```
-   This replaces opening the Workflows page, pasting `factory/workflow-brief.md` and pressing Start. Use `--dry-run` or `--no-start` if you want to inspect the deterministic plan first.
-4. **Watch, merge and fallback nudge:**
+   This creates the workflow, starts it and attaches the auto-merge watcher in one command. Use `--dry-run` or `--no-start` to inspect the plan first.
+4. **Watch and confirm each merge:** the watcher reconnects if Kangentic's endpoint goes away. To attach separately to an already-started workflow:
    ```bash
    factory watch <change> --auto-merge
    ```
-   It prints task cards as they move, commits each Ready to Merge task worktree and merges its branch into `main`. It also keeps a fallback nudge: an Executing/Verify session that still sits at zero tool calls after `--nudge-after` seconds (default 45) receives the role prompt. With the On-enter prompts configured, a normal run should produce no nudge messages; any nudge indicates prompt delivery needs investigation. Kangentic only allows the owner to move workflow cards to Done in the app, so drag each merged card to Done when the watcher reports it; the watcher keeps polling and continues with dependent tasks. It never pauses/resumes the workflow (resume can spawn agents in non-agent columns with the default model). A merge conflict stops the loop with instructions to resolve and run `factory merge-task <id>`; no push happens.
+   Drag a card to **Done** only after the watcher confirms its work is on the integration branch (or confirms the worktree has no task diff). Ready to Merge alone is not that confirmation: the Done drag removes the worktree and starts dependents. An idle, zero-tool-call session can receive one nudge; an exited or blocked session is reported instead. The watcher never pauses or resumes the workflow. For a merge conflict, resolve it and run `factory merge-task <id>`.
 5. **Review and finish (human):** inspect the merged diff, then run:
    ```bash
    factory finish <change>
@@ -87,7 +90,7 @@ Open the repository in Kangentic once so the app writes `.kangentic/mcp-config.j
 ## Kangentic v0.75.0 notes and workarounds
 
 - **Spec Review and Verify prompts:** these columns deliver their role prompt from an **On task enter → Send message** automation and disable the built-in **Send first message** row. Kangentic only sends `firstMessage` to a task's first agent (created in the column or moved in from To Do), so it is skipped when a card enters Spec Review from Architect or Verify from Executing. Keep the On-enter prompt when editing columns. `factory watch` still keeps a fallback nudge for Executing/Verify sessions at zero tool calls after `--nudge-after` seconds (default 45), but a normal run with the On-enter prompts should show no nudge messages; any nudge is a prompt-delivery warning. If a session still sits idle, check its On-enter row and the actual OpenCode session/model, not just `applied_model`.
-- **OpenCode startup model race:** without the CLI guard wrapper above, a fresh session can be created before provider/model config loads and silently save OpenCode's built-in free model. Every Kangentic resume then reuses that saved model (Kangentic omits the model override on resume). Install `factory/scripts/opencode_guard.py` as Kangentic's OpenCode CLI path, restart Kangentic, and verify the actual OpenCode session model for fresh sessions; existing bad sessions must be restarted or repaired. `OPENCODE_DISABLE_MODELS_FETCH=1` alone is not sufficient.
+- **Return from Verify:** a missing upstream task is `blocked-on`; `changes-requested` returns the card to Executing for an in-scope fix. If that session exits, restart the agent in Kangentic with the worktree intact and pass the verdict back to it.
 - **Model overrides:** the shipped recipe sets no `modelOverride`; columns inherit the host's OpenCode default. Add `modelOverride` / `effortOverride` in `kangentic.json` or use `local/board.recipe.json` for machine-specific choices. Verify the actual OpenCode session/model, since some provider/model IDs can be recorded in `applied_model` without reaching the session.
 - **Task card locking and pause/resume:** Kangentic MCP refuses to move workflow cards to Done; only the owner can drag them Done in the app. The v0.74.0 Resume bug that started agents in `autoSpawn: false` columns was fixed in v0.75.0 ([#1345](https://github.com/Kangentic/kangentic/issues/1345)), but the CLI still never pauses/resumes and leaves the Done drag to the owner. `factory watch --auto-merge` merges worktrees, prints which cards need the owner drag and never pauses/resumes. `factory merge-task <task-id>` does the same for one card.
 - **Archive:** the Workflow agent does not create a terminal Integration & Archive task; `factory finish` is that integration step on the integration branch. The Archive column stays available for a future project-placed integration agent.

@@ -159,14 +159,14 @@
       "sessionSpawnStrategy": "always_spawn_new",
       "automations": {
         "firstMessage": {
-          "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line.",
+          "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS, [STATUS] changes-requested for in-scope fixes, or [STATUS] blocked-on: <missing prerequisite> when dependent work has not landed.",
           "enabled": false
         },
         "onEnter": [
           {
             "name": "Message",
             "type": "send_message",
-            "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS or [STATUS] changes-requested for FAIL as the final line.",
+            "message": "You are the AI Factory Reviewer for this task card.\n\nRead factory/AGENTS.md and .agents/agents/reviewer.md from the task worktree and follow them in full. Verify this card's task against its OpenSpec change artifacts and the working diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL evidence with file:line.\n\nCard context:\n\n{{task_xml}}{{workflow_xml}}{{attachments}}\n\nEnd with [STATUS] done for PASS, [STATUS] changes-requested for in-scope fixes, or [STATUS] blocked-on: <missing prerequisite> when dependent work has not landed.",
             "mode": "immediate"
           }
         ],
@@ -207,7 +207,7 @@
     {
       "id": "dfa1759a-337f-4454-be1c-fa1b3807e17a",
       "name": "Ready to Merge",
-      "description": "Human gate. Merge the task PR into main and move the task card to Done. Implementation tasks end their route here.",
+      "description": "Human gate. Wait for factory watch or merge-task to confirm integration before dragging to Done. Done removes the worktree and starts dependent tasks.",
       "icon": "git-merge",
       "color": "#14b8a6",
       "autoSpawn": false

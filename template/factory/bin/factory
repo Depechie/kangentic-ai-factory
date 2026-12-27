@@ -5,7 +5,7 @@ Project commands (run from the repository root or pass --root):
   factory doctor
   factory lint [<change>|--all]
   factory approve-plan <change> [--task-id ID] [--no-move]
-  factory start <change> [--dry-run] [--no-start] [--title TITLE]
+  factory start <change> [--watch | --dry-run | --no-start] [--title TITLE]
   factory watch <change> [--auto-merge] [--nudge-after SECONDS] [--once]
   factory merge-task <task-id> [--branch BRANCH] [--no-move]
   factory finish <change> [--no-commit]
@@ -110,6 +110,10 @@ class McpError(FactoryError):
     """Kangentic MCP error."""
 
 
+class McpConnectionError(McpError):
+    """Kangentic MCP transport is unavailable."""
+
+
 class KangenticClient:
     def __init__(self, root: Path, timeout: float = 30.0) -> None:
         config_path = root / ".kangentic" / "mcp-config.json"
@@ -174,7 +178,7 @@ class KangenticClient:
             raise McpError(f"Kangentic MCP HTTP {exc.code}: {detail[:400]}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
-            raise McpError(
+            raise McpConnectionError(
                 f"cannot reach Kangentic MCP at {self.url}: {reason}. "
                 "Is the Kangentic app open with this project?"
             ) from exc
@@ -375,7 +379,9 @@ def build_workflow_plan(
             "and follow them in full. Implement only this task from "
             f"openspec/changes/{change}/tasks.md; work test-first and run the task's "
             "verify command. Do not edit tasks.md or files outside the task's declared "
-            "scope. End with the required [STATUS] line as the final line."
+            "scope. If a prerequisite is missing from the integration branch, report it as "
+            "[STATUS] blocked-on and leave its files alone, including on retries. "
+            "End with the required [STATUS] line as the final line."
         )
         if len(description) > 27500:
             raise FactoryError(
@@ -413,20 +419,22 @@ def build_workflow_plan(
 # ---------------------------------------------------------------------------
 
 
-def session_latest_status(text: str) -> tuple[str | None, int | None]:
+def latest_session(text: str) -> tuple[str, str, int | None] | None:
     lines = [
         line.strip()
         for line in text.splitlines()
         if re.match(r"^#\d+:", line.strip())
     ]
     if not lines:
-        return None, None
+        return None
     last = lines[-1]
-    after = last.split(":", 1)[1]
+    number, after = last.split(":", 1)
     status = after.split("|", 1)[0].strip().lower()
+    started = re.search(r"\bstarted:\s*([^|]+)", after)
     calls_match = re.search(r"tool calls:\s*(\d+)", last)
     calls = int(calls_match.group(1)) if calls_match else None
-    return status, calls
+    session_key = f"{number} {started.group(1).strip()}" if started else number
+    return session_key, status, calls
 
 
 def nudge_prompt(change: str, task: WorkflowTask) -> str:
@@ -440,7 +448,10 @@ def nudge_prompt(change: str, task: WorkflowTask) -> str:
             f"follow them in full. Implement only task {task_id} ({short}) from "
             f"openspec/changes/{change}/tasks.md; work test-first and run the task's "
             "verify command. Do not edit tasks.md or files outside the task's declared "
-            "scope.\n\nEnd with the required [STATUS] line as the final line."
+            "scope. Continue from the existing worktree and any reviewer verdict. If an "
+            "upstream task is missing, keep it blocked and report the missing prerequisite; "
+            "do not implement the prerequisite here.\n\n"
+            "End with the required [STATUS] line as the final line."
         )
     if column.startswith("verify"):
         return (
@@ -449,14 +460,31 @@ def nudge_prompt(change: str, task: WorkflowTask) -> str:
             f"follow them in full. Verify task {task_id} ({short}) of "
             f"openspec/changes/{change} against its OpenSpec artifacts and the working "
             "diff. Read-only; do not edit files or implement fixes. Report PASS/FAIL "
-            "evidence with file:line.\n\nEnd with [STATUS] done for PASS or "
-            "[STATUS] changes-requested for FAIL as the final line."
+            "evidence with file:line. End with [STATUS] done for PASS, "
+            "[STATUS] changes-requested for in-scope fixes, or [STATUS] blocked-on: "
+            "<missing prerequisite> if dependent work has not landed."
         )
     return (
         "Continue the work assigned to this task card. Read factory/AGENTS.md in the "
         "worktree, follow the column's role contract and end with the required [STATUS] "
         "line as the final line."
     )
+
+
+def task_blocker(client: KangenticClient, task_id: str) -> str | None:
+    transcript = client.call("kangentic_get_transcript", {
+        "taskId": task_id, "view": "responses", "tail": 1, "maxChars": 2000,
+    })
+    final_line = transcript.rstrip().split("\n")[-1]
+    if re.match(r"^\[STATUS\]\s+(?:blocked-on|failed)\b", final_line):
+        return final_line
+    return None
+
+
+def task_is_idle(client: KangenticClient, task_id: str) -> bool:
+    activity = json.loads(client.call("kangentic_get_activity_intervals", {"taskId": task_id}))
+    intervals = activity.get("openIntervals") if isinstance(activity, dict) else None
+    return isinstance(intervals, list) and all(span.get("disposition") == "idle" for span in intervals)
 
 
 def move_task_done(
@@ -504,16 +532,20 @@ def merge_worktree_task(
     worktree = root / ".kangentic" / "worktrees" / str(display_id)
     if not worktree.exists():
         return False, False
+    top_level = run_cmd(["git", "rev-parse", "--show-toplevel"], cwd=worktree).stdout.strip()
+    if Path(top_level).resolve() != worktree.resolve():
+        raise FactoryError(f"task #{display_id}: {worktree} is not a task worktree")
     dirty = run_cmd(["git", "status", "--porcelain"], cwd=worktree).stdout.strip()
     if dirty:
         run_cmd(["git", "add", "-A"], cwd=worktree)
         message = f"Task #{display_id}: {task_title}".rstrip(": ")
         run_cmd(["git", "commit", "-m", message], cwd=worktree)
     task_branch = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=worktree).stdout.strip()
+    task_head = run_cmd(["git", "rev-parse", "HEAD"], cwd=worktree).stdout.strip()
     base_branch = branch or default_integration_branch(root)
     ahead = int(
         run_cmd(
-            ["git", "rev-list", "--count", f"{base_branch}..{task_branch}"],
+            ["git", "rev-list", "--count", f"{base_branch}..{task_head}"],
             cwd=worktree,
         ).stdout.strip()
         or "0"
@@ -530,7 +562,7 @@ def merge_worktree_task(
         run_cmd(["git", "switch", base_branch], cwd=root)
     merge_message = f"Merge task #{display_id}" + (f": {task_title}" if task_title else "")
     merge_result = run_cmd(
-        ["git", "merge", "--no-ff", task_branch, "-m", merge_message],
+        ["git", "merge", "--no-ff", task_head, "-m", merge_message],
         cwd=root,
         check=False,
     )
@@ -557,6 +589,11 @@ def merge_and_finish_task(
     merged, had_worktree = merge_worktree_task(
         root, display_id, task_title, branch=branch
     )
+    if not had_worktree:
+        raise FactoryError(
+            f"task #{display_id}: no worktree found; cannot confirm integration. "
+            "Keep the card in Ready to Merge and check its worktree or branch."
+        )
     moved = False
     message = ""
     if move:
@@ -834,6 +871,8 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 0
     started = client.call("kangentic_start_workflow", {"workflow": plan["title"]})
     print(started.strip())
+    if args.watch:
+        return watch_workflow(root, client, plan["title"], args.change, auto_merge=True)
     return 0
 
 
@@ -841,17 +880,49 @@ def cmd_watch(args: argparse.Namespace) -> int:
     root = resolve_root(args)
     client = KangenticClient(root)
     workflow_title = args.workflow or workflow_title_for_change(args.change)
-    interval = max(1.0, float(args.interval))
-    nudge_after = max(0.0, float(args.nudge_after))
-    stuck_since: dict[int, float] = {}
-    nudged_at: dict[int, float] = {}
+    return watch_workflow(
+        root, client, workflow_title, args.change, auto_merge=args.auto_merge,
+        branch=args.branch, interval=args.interval, nudge_after=args.nudge_after,
+        no_nudge=args.no_nudge, once=args.once,
+    )
+
+
+def watch_workflow(
+    root: Path, client: KangenticClient, workflow_title: str, change: str, *,
+    auto_merge: bool = False, branch: str | None = None, interval: float = 15.0,
+    nudge_after: float = 45.0, no_nudge: bool = False, once: bool = False,
+) -> int:
+    interval = max(1.0, interval)
+    nudge_after = max(0.0, nudge_after)
+    stuck_since: dict[tuple[int, str, str], float] = {}
+    nudged_at: dict[tuple[int, str, str], float] = {}
+    reported: set[tuple[int, str, str]] = set()
     merged_tasks: set[int] = set()
+    previous_columns: dict[int, str] = {}
     last_lines: list[str] = []
-    branch = args.branch or default_integration_branch(root)
+    branch = branch or default_integration_branch(root)
+    disconnected = False
+    if auto_merge and not once:
+        print(f"Wait for merge confirmation into {branch} before dragging a card to Done.", flush=True)
 
     try:
         while True:
-            text = client.call("kangentic_get_workflow", {"workflow": workflow_title})
+            try:
+                if disconnected:
+                    client = KangenticClient(root)
+                text = client.call("kangentic_get_workflow", {"workflow": workflow_title})
+            except McpError as exc:
+                if once or (not disconnected and not isinstance(exc, McpConnectionError)):
+                    raise
+                if not disconnected:
+                    print(f"warning: {exc} Waiting to reconnect; check for merge confirmation first.",
+                          file=sys.stderr, flush=True)
+                disconnected = True
+                time.sleep(interval)
+                continue
+            if disconnected:
+                print("Reconnected to Kangentic.", flush=True)
+                disconnected = False
             info = parse_workflow_get(text)
             lines = [
                 f"#{task.id} [{task.column}] {task.title}"
@@ -860,54 +931,47 @@ def cmd_watch(args: argparse.Namespace) -> int:
             header = f"Workflow '{info.title or workflow_title}': {info.state or 'unknown'}"
             if info.done:
                 header += f" ({info.done})"
-            if args.once or lines != last_lines or header:
-                if args.once or lines != last_lines:
-                    print(header)
-                    for line in lines:
-                        print(f"  {line}")
-                    sys.stdout.flush()
+            if once or lines != last_lines:
+                print("\n".join([header, *(f"  {line}" for line in lines)]), flush=True)
             last_lines = lines
-            if args.once:
+            if once:
                 return 0
+            if auto_merge:
+                for task in info.tasks:
+                    previous = previous_columns.get(task.id)
+                    if task.column == "Done" and previous not in {None, "Done"} and task.id not in merged_tasks:
+                        print(f"warning: #{task.id} reached Done without merge confirmation from this watcher. "
+                              f"Check {branch} before trusting dependent work.", file=sys.stderr, flush=True)
+            previous_columns = {task.id: task.column for task in info.tasks}
             if "complete" in info.state or "done" in info.state:
                 print(f"Workflow '{info.title or workflow_title}' is complete.")
                 return 0
 
             changed = False
-            if args.auto_merge:
+            if auto_merge:
                 for task in info.tasks:
                     if task.column != "Ready to Merge" or task.id in merged_tasks:
                         continue
-                    result = merge_and_finish_task(
-                        root,
-                        client,
-                        task.id,
-                        task.short_title,
-                        workflow_title=info.title or workflow_title,
-                        branch=branch,
-                        move=True,
-                    )
+                    merged, had_worktree = merge_worktree_task(root, task.id, task.short_title, branch=branch)
+                    if not had_worktree:
+                        key = (task.id, task.column, "missing worktree")
+                        if key not in reported:
+                            print(f"Task #{task.id}: no worktree found; integration unconfirmed. "
+                                  "Keep it in Ready to Merge and check its worktree or branch.", flush=True)
+                            reported.add(key)
+                        continue
                     merged_tasks.add(task.id)
-                    state = "merged" if result["merged"] else "no changes to merge"
-                    if result["moved_to_done"]:
-                        print(f"Task #{task.id}: {state}; moved to Done.")
-                    else:
-                        print(
-                            f"Task #{task.id}: {state}; card remains in Ready to Merge — "
-                            "drag it to Done in Kangentic to unblock dependents."
-                        )
-                        if result["message"]:
-                            print(f"  {result['message'].strip()}")
-                    sys.stdout.flush()
+                    state = f"merged into {branch}" if merged else f"already on {branch} or no task diff"
+                    print(f"Task #{task.id}: {state}; drag it to Done in Kangentic to unblock dependents.",
+                          flush=True)
                     changed = True
             if changed:
                 continue
 
-            if not args.no_nudge:
-                now = time.time()
+            if info.state == "running":
+                now = time.monotonic()
                 for task in info.tasks:
                     if task.column not in {"Executing", "Verify"}:
-                        stuck_since.pop(task.id, None)
                         continue
                     try:
                         sessions_text = client.call(
@@ -915,30 +979,49 @@ def cmd_watch(args: argparse.Namespace) -> int:
                         )
                     except McpError:
                         continue
-                    status, calls = session_latest_status(sessions_text)
-                    if status == "running" and calls == 0:
-                        first = stuck_since.setdefault(task.id, now)
-                        last_nudge = nudged_at.get(task.id, 0.0)
-                        if now - first >= nudge_after and now - last_nudge >= max(300.0, nudge_after * 2):
-                            prompt = nudge_prompt(args.change, task)
-                            try:
-                                client.call(
-                                    "kangentic_send_session_message",
-                                    {"taskId": str(task.id), "message": prompt},
-                                )
-                                print(
-                                    f"Nudged #{task.id} ([{task.column}]) because its fresh "
-                                    f"session had no tool calls for {int(now - first)}s."
-                                )
-                                sys.stdout.flush()
-                            except McpError as exc:
-                                print(
-                                    f"warning: could not nudge task #{task.id}: {exc}",
-                                    file=sys.stderr,
-                                )
-                            nudged_at[task.id] = now
-                    else:
-                        stuck_since.pop(task.id, None)
+                    session_key, status, calls = latest_session(sessions_text) or ("none", "missing", None)
+                    key = (task.id, task.column, session_key)
+                    if key in reported:
+                        continue
+                    if status not in {"running", "exited", "missing"}:
+                        continue
+                    first = stuck_since.setdefault(key, now)
+                    if now - first < nudge_after:
+                        continue
+                    label = f"#{task.id} [{task.column}]"
+                    if status != "running":
+                        print(f"{label}: no live agent ({status}). Check the task terminal and restart "
+                              "the session in Kangentic without resetting the worktree.", flush=True)
+                        reported.add(key)
+                        continue
+                    try:
+                        task_id = str(task.id)
+                        if not task_is_idle(client, task_id):
+                            stuck_since.pop(key, None)
+                            continue
+                        blocker = task_blocker(client, task_id)
+                    except (McpError, ValueError):
+                        continue
+                    if blocker:
+                        print(f"{label}: {blocker}", flush=True)
+                        reported.add(key)
+                        continue
+                    if calls:
+                        continue
+                    if no_nudge or key in nudged_at:
+                        if no_nudge or now - nudged_at[key] >= max(interval, nudge_after):
+                            print(f"{label}: no tool activity. Check the terminal for an unsent prompt, "
+                                  "shell startup prompt, or a blocked turn.", flush=True)
+                            reported.add(key)
+                        continue
+                    nudged_at[key] = now
+                    try:
+                        client.call("kangentic_send_session_message", {
+                            "taskId": task_id, "message": nudge_prompt(change, task), "deliverWhen": "idle",
+                        })
+                        print(f"Requested one prompt nudge for {label}; waiting for activity.", flush=True)
+                    except McpError as exc:
+                        print(f"warning: could not nudge {label}: {exc}", file=sys.stderr, flush=True)
             time.sleep(interval)
     except KeyboardInterrupt:
         print("\nStopped watching. Workflow is still running.")
@@ -1061,13 +1144,7 @@ def _opencode_models_fetch_disabled(env: dict[str, str] | None = None) -> bool:
     return value.strip().lower() in {"1", "true"}
 
 
-OPENCODE_FETCH_GUARD_HINT = (
-    "OpenCode CLI guard wrapper not configured; install factory/scripts/opencode_guard.py "
-    "and set it as Kangentic's OpenCode CLI path (Settings > Agents, or "
-    "agent.cliPaths.opencode in the global Kangentic config), then restart Kangentic. "
-    "OPENCODE_DISABLE_MODELS_FETCH=1 alone does not close the startup race."
-)
-OPENCODE_GUARD_MARKER = "opencode-guard-v1"
+OPENCODE_EMPTY_CATALOG_MARKER = "ai-factory-opencode-empty-catalog-v1"
 
 
 def _kangentic_global_config_path() -> Path:
@@ -1079,24 +1156,37 @@ def _kangentic_global_config_path() -> Path:
     return Path.home() / ".config" / "Kangentic" / "config.json"
 
 
-def _opencode_guard_configured(config_path: Path | None = None) -> tuple[bool, str]:
+def _opencode_empty_catalog_status(config_path: Path | None = None) -> tuple[str, str]:
     path = config_path or _kangentic_global_config_path()
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return False, f"cannot read Kangentic global config at {path}"
+        return "INFO", f"Cannot read Kangentic global config at {path}"
     cli_paths = (config.get("agent") or {}).get("cliPaths") or {}
     configured = cli_paths.get("opencode") if isinstance(cli_paths, dict) else None
     if not isinstance(configured, str) or not configured.strip():
-        return False, "agent.cliPaths.opencode is not set"
-    cli_path = Path(configured).expanduser()
+        return "INFO", "Kangentic uses the default OpenCode CLI path"
+    cli_path = Path(shutil.which(configured) or configured).expanduser()
     try:
-        text = cli_path.read_text(encoding="utf-8", errors="replace")
+        with cli_path.open("rb") as launcher:
+            header = launcher.read(4096).decode("utf-8", errors="replace")
     except OSError:
-        return False, f"configured OpenCode CLI path not found: {cli_path}"
-    if OPENCODE_GUARD_MARKER not in text:
-        return False, f"configured OpenCode CLI path is not the guard wrapper: {cli_path}"
-    return True, str(cli_path)
+        return "WARN", f"Cannot read configured OpenCode CLI path: {cli_path}"
+    if "opencode-guard-v1" in header:
+        return "INFO", "Kangentic still uses the session pre-creation guard; see factory/setup.md to switch"
+    if OPENCODE_EMPTY_CATALOG_MARKER not in header:
+        return "INFO", f"OpenCode CLI path: {cli_path}"
+    if not os.access(cli_path, os.X_OK):
+        return "WARN", f"OpenCode empty-catalog launcher is not executable: {cli_path}"
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    catalog = config_home / "opencode" / "empty-models.json"
+    try:
+        empty_catalog = json.loads(catalog.read_text(encoding="utf-8")) == {}
+    except (OSError, ValueError):
+        empty_catalog = False
+    if not empty_catalog:
+        return "WARN", f"Expected a readable empty JSON object at {catalog}; see factory/setup.md"
+    return "PASS", f"OpenCode empty-catalog launcher configured: {cli_path}"
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
@@ -1111,7 +1201,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "factory/setup.md",
         "factory/bin/factory",
         "factory/scripts/lint_tasks.py",
-        "factory/scripts/opencode_guard.py",
+        "factory/scripts/opencode-empty-catalog",
+        "factory/scripts/empty-models.json",
         "openspec/config.yaml",
         "openspec/schemas/intent-driven/schema.yaml",
         ".agents/agents/architect.md",
@@ -1140,15 +1231,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         else:
             _doctor_line(results, "FAIL", f"{command} not found on PATH")
 
-    guard_ok, guard_detail = _opencode_guard_configured()
-    if guard_ok:
-        _doctor_line(results, "PASS", f"OpenCode CLI guard wrapper configured: {guard_detail}")
-    else:
-        _doctor_line(
-            results,
-            "WARN",
-            f"{OPENCODE_FETCH_GUARD_HINT} ({guard_detail})",
-        )
+    _doctor_line(results, *_opencode_empty_catalog_status())
     if _opencode_models_fetch_disabled():
         _doctor_line(
             results,
@@ -1159,7 +1242,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         _doctor_line(
             results,
             "INFO",
-            "OPENCODE_DISABLE_MODELS_FETCH=1 not set (optional; the CLI guard wrapper is the deterministic fix)",
+            "OPENCODE_DISABLE_MODELS_FETCH=1 not set (optional OpenCode startup speedup)",
         )
 
     recipe_path = root / "factory" / "board.recipe.json"
@@ -1507,12 +1590,6 @@ def cmd_init(args: argparse.Namespace) -> int:
         "Next: edit AGENTS.md / openspec/config.yaml / opencode.json placeholders for the project, "
         "then run `factory doctor`."
     )
-    guard_ok, _ = _opencode_guard_configured()
-    if not guard_ok:
-        print(
-            "Host prerequisite: install factory/scripts/opencode_guard.py as an executable "
-            "and set it as Kangentic's OpenCode CLI path (see factory/setup.md)."
-        )
     return 0
 
 
@@ -1715,9 +1792,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_root(start_parser)
     start_parser.add_argument("change", help="Active OpenSpec change name")
     start_parser.add_argument("--title", help="Workflow title override (default: Implement <change>)")
-    start_parser.add_argument("--dry-run", action="store_true", help="Print the workflow payload only")
-    start_parser.add_argument(
+    start_mode = start_parser.add_mutually_exclusive_group()
+    start_mode.add_argument("--dry-run", action="store_true", help="Print the workflow payload only")
+    start_mode.add_argument(
         "--no-start", action="store_true", help="Save the draft workflow without starting it"
+    )
+    start_mode.add_argument(
+        "--watch", action="store_true", help="Start the workflow and stay attached to the auto-merge watcher"
     )
     start_parser.set_defaults(func=cmd_start)
 
@@ -1734,7 +1815,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     watch_parser.add_argument(
         "--auto-merge", action="store_true",
-        help="Commit and merge Ready to Merge task worktrees into the integration branch and move cards to Done",
+        help="Commit and merge Ready to Merge worktrees and report when the owner can move each card to Done",
     )
     watch_parser.add_argument("--branch", help="Integration branch override (default from kangentic.json)")
     watch_parser.add_argument("--no-nudge", action="store_true", help="Do not nudge stuck sessions")
@@ -1748,7 +1829,7 @@ def build_parser() -> argparse.ArgumentParser:
     merge_parser.add_argument("task_id", help="Numeric task display id (for example 4)")
     merge_parser.add_argument("--title", help="Task title for the commit message")
     merge_parser.add_argument("--branch", help="Integration branch override")
-    merge_parser.add_argument("--workflow", help="Workflow title if it needs pausing to move the card")
+    merge_parser.add_argument("--workflow", help="Workflow title associated with the task")
     merge_parser.add_argument("--no-move", action="store_true", help="Merge only; do not move the card")
     merge_parser.set_defaults(func=cmd_merge_task)
 

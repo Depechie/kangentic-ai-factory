@@ -14,6 +14,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 sys.dont_write_bytecode = True
 AI_FACTORY = Path(__file__).resolve().parents[1]
@@ -173,10 +174,9 @@ Sessions for "task" (2 sessions):
   #1: suspended | started: 2026-12-20T18:10:25Z | ended: 2026-12-20T18:10:56Z | tool calls: 15 | runtime: 0s
   #2: running | started: 2026-12-20T18:11:00Z | permissions: acceptEdits | cost: $0.0000 | tokens: 0 | tool calls: 0
 """
-        status, calls = factory_cli.session_latest_status(running_zero)
-        self.assertEqual((status, calls), ("running", 0))
+        self.assertEqual(factory_cli.latest_session(running_zero), ("#2 2026-12-20T18:11:00Z", "running", 0))
         finished = "  #1: suspended | started: x | ended: y | tool calls: 20 | runtime: 0s"
-        self.assertEqual(factory_cli.session_latest_status(finished), ("suspended", 20))
+        self.assertEqual(factory_cli.latest_session(finished), ("#1 x", "suspended", 20))
 
     def test_nudge_prompts_reference_roles(self):
         task = factory_cli.WorkflowTask(
@@ -192,6 +192,67 @@ Sessions for "task" (2 sessions):
         verify_prompt = factory_cli.nudge_prompt("demo", verify_task)
         self.assertIn(".agents/agents/reviewer.md", verify_prompt)
         self.assertIn("changes-requested", verify_prompt)
+
+
+class WatchRecoveryTests(unittest.TestCase):
+    running = (
+        'Workflow "Implement demo" (id wf-1), running, revision 1.\n'
+        '- #10 [demo] 1.1 Example. In Executing. Route: Executing > Verify > Ready to Merge.\n'
+    )
+
+    def test_watch_distinguishes_sessions_and_nudges_only_once(self):
+        cases = [
+            ("running", 0, "idle", "No structured transcript found.", 1, "no tool activity"),
+            ("running", 0, "active", "", 0, ""),
+            ("running", 17, "idle", "[STATUS] blocked-on: task 1.1", 0, "blocked-on: task 1.1"),
+            ("exited", 0, "idle", "", 0, "no live agent (exited)"),
+        ]
+        for status, calls, disposition, transcript, expected_sends, message in cases:
+            with self.subTest(status=status, calls=calls, disposition=disposition):
+                client = Mock()
+                results = {
+                    "kangentic_get_workflow": self.running,
+                    "kangentic_list_sessions": f"#1: {status} | started: now | tool calls: {calls}",
+                    "kangentic_get_activity_intervals": json.dumps({"openIntervals": [{"disposition": disposition}]}),
+                    "kangentic_get_transcript": transcript,
+                    "kangentic_send_session_message": '{"status":"delivered"}',
+                }
+                client.call.side_effect = lambda name, _args: results[name]
+                with (patch.object(factory_cli.time, "sleep", side_effect=[None, None, KeyboardInterrupt]),
+                      patch.object(factory_cli.time, "monotonic", side_effect=[0, 46, 92]),
+                      patch("builtins.print") as output):
+                    factory_cli.watch_workflow(Path.cwd(), client, "Implement demo", "demo")
+                sends = [args for args in client.call.call_args_list if args.args[0] == "kangentic_send_session_message"]
+                self.assertEqual(len(sends), expected_sends)
+                if sends:
+                    self.assertEqual(sends[0].args[1]["deliverWhen"], "idle")
+                if message:
+                    self.assertIn(message, str(output.call_args_list))
+
+    def test_reconnects_after_app_restart_and_rereads_config(self):
+        client = Mock()
+        client.call.side_effect = factory_cli.McpConnectionError("offline")
+        reconnected = Mock()
+        reconnected.call.return_value = self.running.replace("running", "complete")
+        with (patch.object(factory_cli, "KangenticClient", return_value=reconnected) as connect,
+              patch.object(factory_cli.time, "sleep"), patch("builtins.print") as output):
+            result = factory_cli.watch_workflow(Path.cwd(), client, "Implement demo", "demo")
+        self.assertEqual(result, 0)
+        connect.assert_called_once_with(Path.cwd())
+        self.assertIn(call("Reconnected to Kangentic.", flush=True), output.call_args_list)
+
+    def test_done_without_merge_confirmation_is_reported(self):
+        client = Mock()
+        ready = self.running.replace("In Executing.", "In Ready to Merge.")
+        done = self.running.replace("running", "complete").replace("In Executing.", "In Done.")
+        client.call.side_effect = [ready, done]
+        with (patch.object(factory_cli, "merge_worktree_task", return_value=(False, False)),
+              patch.object(factory_cli.time, "sleep"), patch("builtins.print") as output):
+            result = factory_cli.watch_workflow(Path.cwd(), client, "Implement demo", "demo", auto_merge=True)
+        self.assertEqual(result, 0)
+        self.assertIn("integration unconfirmed", str(output.call_args_list))
+        self.assertIn("reached Done without merge confirmation", str(output.call_args_list))
+        self.assertNotIn("drag it to Done", str(output.call_args_list))
 
 
 class FinishTests(unittest.TestCase):
@@ -604,6 +665,16 @@ class AutomationLoopTests(unittest.TestCase):
 
     def test_watch_auto_merge_commits_merges_and_leaves_done_move_to_owner(self):
         fake = FakeMcp()
+        original_handler = fake.handle_call
+
+        def handle_call(name, arguments):
+            response = original_handler(name, arguments)
+            if name == "kangentic_get_workflow":
+                # Respond Ready to Merge once, then simulate the owner drag.
+                fake.workflow_state = "complete"
+            return response
+
+        fake.handle_call = handle_call
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 root = self._setup_repo(Path(tmp), worktree=True)
@@ -629,7 +700,7 @@ class AutomationLoopTests(unittest.TestCase):
                 self.assertTrue((root / "feature.txt").exists())
                 self.assertEqual((root / "feature.txt").read_text(), "task change\n")
                 names = [name for name, _ in fake.tool_calls]
-                self.assertIn("kangentic_move_task", names)
+                self.assertNotIn("kangentic_move_task", names)
                 self.assertNotIn("kangentic_pause_workflow", names)
                 self.assertNotIn("kangentic_resume_workflow", names)
                 self.assertIn("drag it to Done", result.stdout)
@@ -642,6 +713,33 @@ class AutomationLoopTests(unittest.TestCase):
                 self.assertIn("Merge task #10", log)
                 self.assertIn("Task #10: Task", log)
                 self.assertIn("complete", result.stdout.lower())
+        finally:
+            fake.close()
+
+    def test_missing_worktree_does_not_authorize_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._setup_repo(Path(tmp))
+            client = Mock()
+            with self.assertRaisesRegex(factory_cli.FactoryError, "cannot confirm integration"):
+                factory_cli.merge_and_finish_task(root, client, 10, "Task")
+            client.call.assert_not_called()
+
+    def test_start_watch_attaches_to_new_workflow(self):
+        fake = FakeMcp()
+        fake.workflow_state = "complete"
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = self._setup_repo(Path(tmp))
+                self._write_mcp(root, fake)
+                result = subprocess.run(
+                    [sys.executable, str(FACTORY_CLI_PATH), "start", "demo", "--watch"],
+                    cwd=root, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([name for name, _ in fake.tool_calls], [
+                    "kangentic_save_workflow", "kangentic_start_workflow", "kangentic_get_workflow",
+                ])
+                self.assertIn("Wait for merge confirmation into main", result.stdout)
         finally:
             fake.close()
 
@@ -668,8 +766,33 @@ class BoardRecipeTests(unittest.TestCase):
             self.assertNotIn("onEnter", automations)
 
 
-class OpenCodeGuardTests(unittest.TestCase):
-    def test_models_fetch_guard_values(self):
+class OpenCodeLauncherTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "launcher requires a POSIX shell")
+    def test_launch_uses_empty_catalog_and_forwards_arguments(self):
+        scripts = TEMPLATE / "factory/scripts"
+        with tempfile.TemporaryDirectory() as tmp:
+            config_home = Path(tmp) / "config with spaces"
+            catalog = config_home / "opencode/empty-models.json"
+            catalog.parent.mkdir(parents=True)
+            catalog.write_bytes((scripts / "empty-models.json").read_bytes())
+            fake_cli = Path(tmp) / "fake opencode"
+            fake_cli.write_text('#!/bin/sh\nprintf "%s\\n" "$OPENCODE_MODELS_PATH" "$@"\n')
+            fake_cli.chmod(0o755)
+            env = dict(os.environ, XDG_CONFIG_HOME=str(config_home), OPENCODE_BIN=str(fake_cli),
+                       OPENCODE_MODELS_PATH="previous catalog")
+            argv = ["--standalone", "--session", "ses_test", "--prompt", "a prompt with spaces"]
+            command = [str(scripts / "opencode-empty-catalog"), *argv]
+            result = subprocess.run(command, env=env, text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.splitlines(), [str(catalog), *argv])
+            self.assertEqual(json.loads(catalog.read_text()), {})
+
+            catalog.unlink()
+            result = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("cannot read", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def test_models_fetch_values(self):
         for value in ("1", "true", "TRUE", " true "):
             self.assertTrue(
                 factory_cli._opencode_models_fetch_disabled(
@@ -686,29 +809,38 @@ class OpenCodeGuardTests(unittest.TestCase):
             )
         self.assertFalse(factory_cli._opencode_models_fetch_disabled({}))
 
-    def test_guard_wrapper_config_detection(self):
+    @unittest.skipUnless(os.name == "posix", "launcher requires a POSIX shell")
+    def test_launcher_config_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            wrapper = root / "opencode-guard"
-            wrapper.write_text(
-                "#!/usr/bin/env python3\n# opencode-guard-v1\n", encoding="utf-8"
-            )
+            wrapper = TEMPLATE / "factory/scripts/opencode-empty-catalog"
             config = root / "config.json"
             config.write_text(
                 json.dumps({"agent": {"cliPaths": {"opencode": str(wrapper)}}}),
                 encoding="utf-8",
             )
-            self.assertEqual(
-                factory_cli._opencode_guard_configured(config), (True, str(wrapper))
-            )
-            wrapper.write_text("#!/bin/sh\nexec opencode \"$@\"\n", encoding="utf-8")
-            ok, detail = factory_cli._opencode_guard_configured(config)
-            self.assertFalse(ok)
-            self.assertIn("not the guard wrapper", detail)
+            with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(root)}):
+                level, detail = factory_cli._opencode_empty_catalog_status(config)
+                self.assertEqual(level, "WARN")
+                self.assertIn("empty JSON object", detail)
+                catalog = root / "opencode/empty-models.json"
+                catalog.parent.mkdir()
+                catalog.write_text("{}\n", encoding="utf-8")
+                self.assertEqual(factory_cli._opencode_empty_catalog_status(config)[0], "PASS")
+                catalog.write_text('{"provider": {}}\n', encoding="utf-8")
+                self.assertEqual(factory_cli._opencode_empty_catalog_status(config)[0], "WARN")
+
+            old_guard = root / "opencode-guard"
+            old_guard.write_text("#!/usr/bin/env python3\n# opencode-guard-v1\n", encoding="utf-8")
+            config.write_text(json.dumps({"agent": {"cliPaths": {"opencode": str(old_guard)}}}),
+                              encoding="utf-8")
+            level, detail = factory_cli._opencode_empty_catalog_status(config)
+            self.assertEqual(level, "INFO")
+            self.assertIn("session pre-creation guard", detail)
             config.write_text(json.dumps({"agent": {"cliPaths": {}}}), encoding="utf-8")
-            ok, detail = factory_cli._opencode_guard_configured(config)
-            self.assertFalse(ok)
-            self.assertIn("not set", detail)
+            level, detail = factory_cli._opencode_empty_catalog_status(config)
+            self.assertEqual(level, "INFO")
+            self.assertIn("default OpenCode CLI path", detail)
 
 
 class InitSyncTests(unittest.TestCase):

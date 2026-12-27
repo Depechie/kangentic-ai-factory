@@ -2,7 +2,7 @@
 
 Reusable template workspace for the AI software factory: **intent-driven-template / OpenSpec** (durable specification and task truth), **Kangentic** (visual board, worktrees, workflows and automations) and **OpenCode role agents** (operating contract).
 
-Status: template overlay and automation CLI prepared (factory `0.2.8`, Kangentic tested `v0.75.0`, OpenCode `2.6.7` tested, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
+Status: template overlay and automation CLI prepared (factory `0.2.10`, Kangentic `v0.75.0`, OpenCode `2.6.7`, intent-driven-template at `70bd9429fe1242eb5ec1c6baaa92109d755f5ad7`).
 
 **Hosted docs:** [Documentation](https://depechie.github.io/kangentic-ai-factory/) · [Setup guide](https://depechie.github.io/kangentic-ai-factory/setup.html)
 
@@ -13,17 +13,17 @@ Status: template overlay and automation CLI prepared (factory `0.2.8`, Kangentic
 - `factory/AGENTS.md` — role/write-scope/status contract plus factory CLI guide.
 - `factory/board.recipe.json` — nine-column Kangentic board recipe with human gates; model-neutral so columns inherit the host's OpenCode defaults.
 - `factory/workflow-brief.md` — manual Workflows-page fallback; normally replaced by `factory start`.
-- `factory/setup.md` — OpenCode CLI guard wrapper, host setup, Kangentic global settings, first-open notes, v0.75.0 workarounds and the automated change flow.
+- `factory/setup.md` — empty-catalog launcher, host setup, Kangentic global settings, first-open notes, v0.75.0 workarounds and the automated change flow.
 - `factory/bin/factory` — project CLI:
-  - `factory doctor` checks overlay files, board recipe, OpenCode CLI guard wrapper, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
+  - `factory doctor` checks overlay files, board recipe, OpenCode launcher settings, optional global Kangentic agents, MCP reachability and active `tasks.md` files.
   - `factory lint [<change>|--all]` validates task IDs, metadata, cycles, file overlaps and the three-file limit.
   - `factory approve-plan <change>` validates and lints the approved planning worktree, commits and merges its change into the integration branch and moves the planning card to Done (`--no-move` leaves the card to drag manually).
-  - `factory start <change>` deterministically parses `tasks.md`, creates the planned Kangentic workflow through MCP (one card per unchecked task, `waitsFor` links from `depends-on`, `Executing -> Verify -> Ready to Merge`) and starts it. `--dry-run` / `--no-start` inspect without starting.
-  - `factory watch <change> --auto-merge` polls the workflow, commits each Ready to Merge task worktree and merges it into the integration branch, and keeps a fallback nudge for Executing/Verify sessions that sit at zero tool calls (expected not to fire once the On-enter reviewer prompts work). It never pauses/resumes the workflow: Kangentic only lets the owner drag workflow cards to Done in the app, so the watcher prints when a merged card still needs that drag and keeps polling until the workflow completes. Without `--auto-merge` it only reports and fallback-nudges.
+  - `factory start <change> --watch` creates the workflow from `tasks.md`, starts it and attaches the auto-merge watcher. `--dry-run` / `--no-start` inspect without starting.
+  - `factory watch <change> --auto-merge` attaches to an existing workflow, reconnects after MCP transport interruptions and confirms which worktrees are integrated. It may nudge an idle, zero-tool-call session once; it reports blocked turns and exited sessions for recovery. The owner still moves merged cards to Done in the app.
   - `factory merge-task <task-id>` performs the commit/merge step for one card and reports if the owner still needs to drag it to Done.
   - `factory finish <change>` ticks `tasks.md`, runs strict validation, archives the change, syncs living specs and commits the archive on the integration branch (`--no-commit` leaves it uncommitted).
 - `factory/scripts/lint_tasks.py` — standalone deterministic `tasks.md` linter.
-- `factory/scripts/opencode_guard.py` — host CLI wrapper that pre-creates each new Kangentic OpenCode session with its configured model so OpenCode's startup race cannot save the free fallback model.
+- `factory/scripts/opencode-empty-catalog` and `empty-models.json` — optional host launcher and its empty catalog.
 - `.agents/` + `.opencode/agents/` — upstream role files/skills plus the factory `architect`, `developer` and `reviewer` roles and adapters.
 - `openspec/schemas/intent-driven/` — upstream schema; `openspec/config.yaml` placeholder context/rules.
 - `.factory/lock.json` — intent-driven-template commit, factory version, tested Kangentic version.
@@ -44,19 +44,11 @@ Ownership classes are in `ownership.json`:
 - **shared-patched** — `AGENTS.md`, `openspec/config.yaml`, `opencode.json`; 3-way merge, conflicts write `*.factory-new` and return nonzero.
 - **project-owned** — `adr/`, `openspec/changes/`, `openspec/specs/`, `.factory/**`, `kangentic.json`; never overwritten.
 
-## Host prerequisite: OpenCode CLI guard wrapper
+## OpenCode startup workaround for custom providers
 
-OpenCode 2.6.x (2.6.7 tested) can create a fresh standalone session before its provider/model catalog finishes loading. It then saves the built-in free fallback model, and Kangentic's resume path omits the model override, so the wrong model sticks to every later turn. `OPENCODE_DISABLE_MODELS_FETCH=1` speeds startup but **does not close this race**.
+OpenCode 2.6.x (2.6.7 tested) can start a fresh standalone session on a fallback model before the configured provider is ready. On macOS with Kangentic 0.75.0, an end-to-end factory run used the intended models after switching to the empty-catalog launcher suggested in [Kangentic #1376](https://github.com/Kangentic/kangentic/discussions/1376).
 
-The template ships `factory/scripts/opencode_guard.py`. It pre-creates the new session with the model from `OPENCODE_CONFIG_CONTENT` through OpenCode's background API before exec'ing the real CLI; resumes are unchanged. Install it on each machine and point Kangentic at it:
-
-```bash
-install -m 755 factory/scripts/opencode_guard.py ~/.local/bin/opencode-guard
-# In Kangentic Settings -> Agents, set OpenCode CLI path to ~/.local/bin/opencode-guard
-# (or set agent.cliPaths.opencode in Kangentic's global config.json and restart the app)
-```
-
-The overlay cannot set a machine's global Kangentic CLI path automatically; `factory init` and `factory doctor` warn until the wrapper is configured. Recommended extra speedup: keep `OPENCODE_DISABLE_MODELS_FETCH=1` in the shell env Kangentic inherits (macOS: add `export OPENCODE_DISABLE_MODELS_FETCH=1` to `~/.zshenv` and `launchctl setenv OPENCODE_DISABLE_MODELS_FETCH 1`). Always verify the actual OpenCode session model, not only `applied_model`; restart or repair any session already saved on the free model.
+Use the [empty-catalog setup instructions](template/factory/setup.md#optional-opencode-empty-catalog-launcher) if every model Kangentic needs is explicitly configured in OpenCode. The launcher scopes `OPENCODE_MODELS_PATH` to Kangentic launches and lets OpenCode create its sessions normally. Keep the direct CLI if you need models from the built-in catalog. This replaces the session pre-creation guard while the [upstream OpenCode fix](https://github.com/anomalyco/opencode/pull/68624) is pending.
 
 ## Local model preferences
 
@@ -74,12 +66,11 @@ Global Workflow and Automation agents in Kangentic **Settings → Workflows** ar
 # after the human approves the OpenSpec change and tasks.md
 factory doctor
 factory lint <change>
-factory start <change>
-factory watch <change> --auto-merge
+factory start <change> --watch
 factory finish <change>
 ```
 
-`factory watch --auto-merge` commits and merges task worktrees but leaves each Ready to Merge card for the owner to drag to Done in Kangentic; that is a Kangentic MCP limitation, not a manual git step. `factory finish` leaves the final archive commit local; review it and push/release with the project's own commands. The CLI never pushes or publishes.
+`start --watch` attaches the auto-merge watcher immediately. Drag each Ready to Merge card to Done only after the watcher confirms integration: Done removes the worktree and starts dependents. `factory finish` leaves the final archive commit local; review it and push/release with the project's own commands. The CLI never pushes or publishes.
 
 ## Tests
 

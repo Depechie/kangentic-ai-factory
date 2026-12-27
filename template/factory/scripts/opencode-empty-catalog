@@ -1,0 +1,11 @@
+#!/bin/sh
+# ai-factory-opencode-empty-catalog-v1
+
+catalog="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/empty-models.json"
+if [ ! -r "$catalog" ]; then
+    printf 'opencode-empty-catalog: cannot read %s; see factory/setup.md\n' "$catalog" >&2
+    exit 1
+fi
+
+export OPENCODE_MODELS_PATH="$catalog"
+exec "${OPENCODE_BIN:-opencode}" "$@"
