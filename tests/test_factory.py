@@ -254,6 +254,64 @@ class WatchRecoveryTests(unittest.TestCase):
         self.assertIn("reached Done without merge confirmation", str(output.call_args_list))
         self.assertNotIn("drag it to Done", str(output.call_args_list))
 
+    def test_merge_blocker_is_reported_once_and_retried(self):
+        client = Mock()
+        ready = self.running.replace("In Executing.", "In Ready to Merge.")
+        done = self.running.replace("running", "complete").replace("In Executing.", "In Done.")
+        client.call.side_effect = [ready, ready, ready, done]
+        blocked = factory_cli.FactoryError("repository has staged changes")
+        with (patch.object(factory_cli, "merge_worktree_task", side_effect=[blocked, blocked, (True, True)]) as merge,
+              patch.object(factory_cli.time, "sleep"), patch("builtins.print") as output):
+            result = factory_cli.watch_workflow(Path.cwd(), client, "Implement demo", "demo", auto_merge=True)
+        self.assertEqual(result, 0)
+        self.assertEqual(merge.call_count, 3)
+        messages = [entry.args[0] for entry in output.call_args_list]
+        self.assertEqual(sum("merge blocked" in message for message in messages), 1)
+        self.assertTrue(any("drag it to Done" in message for message in messages))
+
+
+class TaskMergeTests(unittest.TestCase):
+    def test_merge_preserves_unrelated_edits_and_blocks_unsafe_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+
+            def git(*args, cwd=root):
+                return factory_cli.run_cmd(["git", *args], cwd=cwd).stdout.strip()
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            local_file = root / "board.json"
+            task_file = root / "task.txt"
+            local_file.write_text("old board\n", encoding="utf-8")
+            task_file.write_text("old task\n", encoding="utf-8")
+            git("add", "board.json", "task.txt")
+            git("commit", "-qm", "initial")
+            worktree = root / ".kangentic" / "worktrees" / "10"
+            git("worktree", "add", "-qb", "task-test", str(worktree))
+            (worktree / "task.txt").write_text("reviewed change\n", encoding="utf-8")
+            git("commit", "-qam", "reviewed change", cwd=worktree)
+
+            local_file.write_text("new board\n", encoding="utf-8")
+            task_file.write_text("overlapping edit\n", encoding="utf-8")
+            with self.assertRaisesRegex(factory_cli.FactoryError, "would overwrite tracked edits: task.txt"):
+                factory_cli.merge_worktree_task(root, 10)
+            self.assertEqual(task_file.read_text(encoding="utf-8"), "overlapping edit\n")
+
+            task_file.write_text("old task\n", encoding="utf-8")
+            git("add", "board.json")
+            with self.assertRaisesRegex(factory_cli.FactoryError, "has staged changes"):
+                factory_cli.merge_worktree_task(root, 10)
+            self.assertEqual(git("diff", "--cached", "--name-only"), "board.json")
+
+            git("restore", "--staged", "board.json")
+            self.assertEqual(factory_cli.merge_worktree_task(root, 10), (True, True))
+            self.assertEqual(task_file.read_text(encoding="utf-8"), "reviewed change\n")
+            self.assertEqual(local_file.read_text(encoding="utf-8"), "new board\n")
+            self.assertEqual(git("diff", "--name-only"), "board.json")
+            self.assertEqual(git("diff", "--cached", "--name-only"), "")
+            self.assertEqual(factory_cli.merge_worktree_task(root, 10), (False, True))
+
 
 class FinishTests(unittest.TestCase):
     def test_finish_ticks_validates_archives_and_commits(self):

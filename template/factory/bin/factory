@@ -554,26 +554,46 @@ def merge_worktree_task(
     )
     if ahead == 0:
         return False, True
-    if git_worktree_dirty(root):
-        raise FactoryError(
-            f"repository root {root} has uncommitted tracked changes; commit or stash them "
-            f"before merging task #{display_id}"
-        )
     current = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root).stdout.strip()
+    merge_head = run_cmd(["git", "rev-parse", "--verify", "--quiet", "MERGE_HEAD"], cwd=root, check=False)
+    if merge_head.returncode == 0:
+        raise FactoryError(f"repository root {root} already has a merge in progress")
+    root_dirty = git_worktree_dirty(root)
+    if root_dirty:
+        if current != base_branch:
+            raise FactoryError(f"repository root {root} has tracked edits on {current}; cannot switch to {base_branch}")
+        if run_cmd(["git", "diff", "--cached", "--name-only"], cwd=root).stdout:
+            raise FactoryError(f"repository root {root} has staged changes")
+        # Check the tree Git would write, including any renames. Unstaged edits
+        # are safe only when that merge is clean and leaves their paths alone.
+        tree = run_cmd(["git", "merge-tree", "--write-tree", "HEAD", task_head], cwd=root, check=False)
+        if tree.returncode != 0:
+            detail = (tree.stderr or tree.stdout).strip()
+            raise FactoryError(f"cannot preflight merge of task #{display_id} with tracked edits present: {detail}")
+        changed = run_cmd(
+            ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD", tree.stdout.strip()], cwd=root
+        )
+        unstaged = run_cmd(["git", "diff", "--name-only", "--no-renames", "-z"], cwd=root)
+        overlap = set(changed.stdout.split("\0")) & set(unstaged.stdout.split("\0"))
+        overlap.discard("")
+        if overlap:
+            raise FactoryError(f"task #{display_id} would overwrite tracked edits: {', '.join(sorted(overlap))}")
     if current != base_branch:
         run_cmd(["git", "switch", base_branch], cwd=root)
     merge_message = f"Merge task #{display_id}" + (f": {task_title}" if task_title else "")
     merge_result = run_cmd(
-        ["git", "merge", "--no-ff", task_head, "-m", merge_message],
+        ["git", "merge", "--no-ff", "--no-autostash", task_head, "-m", merge_message],
         cwd=root,
         check=False,
     )
     if merge_result.returncode != 0:
-        run_cmd(["git", "merge", "--abort"], cwd=root, check=False)
+        if not root_dirty:
+            merge_head = run_cmd(["git", "rev-parse", "--verify", "--quiet", "MERGE_HEAD"], cwd=root, check=False)
+            if merge_head.stdout.strip() == task_head:
+                run_cmd(["git", "merge", "--abort"], cwd=root, check=False)
         detail = (merge_result.stderr or merge_result.stdout or "").strip()
         raise FactoryError(
-            f"merge conflict for task #{display_id} ({task_branch} into {base_branch}); "
-            f"resolve it manually and run factory merge-task {display_id}: {detail}"
+            f"merge failed for task #{display_id} ({task_branch} into {base_branch}): {detail}"
         )
     return True, True
 
@@ -900,6 +920,7 @@ def watch_workflow(
     nudged_at: dict[tuple[int, str, str], float] = {}
     reported: set[tuple[int, str, str]] = set()
     merged_tasks: set[int] = set()
+    merge_blockers: dict[int, str] = {}
     previous_columns: dict[int, str] = {}
     last_lines: list[str] = []
     branch = branch or default_integration_branch(root)
@@ -954,7 +975,16 @@ def watch_workflow(
                 for task in info.tasks:
                     if task.column != "Ready to Merge" or task.id in merged_tasks:
                         continue
-                    merged, had_worktree = merge_worktree_task(root, task.id, task.short_title, branch=branch)
+                    try:
+                        merged, had_worktree = merge_worktree_task(root, task.id, task.short_title, branch=branch)
+                    except FactoryError as exc:
+                        detail = str(exc)
+                        if merge_blockers.get(task.id) != detail:
+                            print(f"Task #{task.id}: merge blocked; leaving it in Ready to Merge and retrying. {detail}",
+                                  file=sys.stderr, flush=True)
+                            merge_blockers[task.id] = detail
+                        continue
+                    merge_blockers.pop(task.id, None)
                     if not had_worktree:
                         key = (task.id, task.column, "missing worktree")
                         if key not in reported:
